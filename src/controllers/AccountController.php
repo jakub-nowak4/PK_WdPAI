@@ -50,13 +50,14 @@ final class AccountController extends AppController
     }
 
     /*
-    GET /notifications (docs/api.md, 2.4): każdy zalogowany widzi tylko swoje powiadomienia, 50 najnowszych.
+    GET /notifications (docs/api.md, 2.4): kupujący i firma widzą tylko swoje powiadomienia, 50 najnowszych;
+    administrator nie ma powiadomień, więc dostaje 403 (gość 303 na /login).
     Dane dla widoku: $notificationItems (list<NotificationItem>, najnowsze pierwsze). Liczba nieprzeczytanych
     (wszystkich, także starszych niż 50) jest w $currentUser['unreadCount'] z layoutu.
     */
     public function notifications(): void
     {
-        $userId = $this->requireLogin();
+        $userId = $this->requireRole(Role::Buyer, Role::Dealer);
 
         $this->render('account/notifications', [
             'pageTitle' => $this->translator->translate('page.notifications.title'),
@@ -66,11 +67,12 @@ final class AccountController extends AppController
 
     /*
     POST /notifications/read (docs/api.md, 2.1 wiersz 15): oznacza wszystkie powiadomienia zalogowanego jako
-    przeczytane. Kolejność: zalogowany (401, POST: 303 /login), CSRF (403), zapis; potem 303 na /notifications.
+    przeczytane. Kolejność: zalogowany (401, POST: 303 /login), rola kupujący lub firma (administrator 403),
+    CSRF (403), zapis; potem 303 na /notifications.
     */
     public function readNotifications(Request $request): void
     {
-        $userId = $this->requireLogin();
+        $userId = $this->requireRole(Role::Buyer, Role::Dealer);
         $this->verifyCsrf($request);
 
         $changed = $this->notifications->markAllRead($userId);
