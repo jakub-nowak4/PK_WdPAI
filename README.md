@@ -311,6 +311,118 @@ Kody błędów oferty: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 
 `forbidden_role` / `own_auction`, 404 `auction_not_found`, 409 `auction_not_active` / `already_leading`,
 422 `amount_invalid` / `bid_too_low`. Nieznana ścieżka `/api/*` daje 404 `not_found` w JSON.
 
+## Model danych (ERD)
+
+Diagram odpowiada schematowi z `docker/db/01-schema.sql`. Kwoty są w groszach (`BIGINT`), czasy jako `TIMESTAMPTZ`,
+statusy jako `VARCHAR` z `CHECK`. Opis relacji zawiera akcję `ON DELETE` klucza obcego.
+
+```mermaid
+erDiagram
+    users ||--o| companies : "konto firmy 1:1, CASCADE"
+    users |o--o{ companies : "rozpatruje, reviewed_by SET NULL"
+    brands ||--o{ auctions : "marka, RESTRICT"
+    companies ||--o{ auctions : "wystawia, RESTRICT"
+    auctions ||--o{ auction_images : "zdjęcia, CASCADE"
+    auctions ||--o{ bids : "oferty, RESTRICT"
+    users ||--o{ bids : "składa, RESTRICT"
+    auctions |o--o| bids : "zwycięska oferta, RESTRICT"
+    users ||--o{ notifications : "dostaje, CASCADE"
+    auctions ||--o{ notifications : "dotyczy, CASCADE"
+
+    users {
+        integer id PK "IDENTITY"
+        varchar email UK "NOT NULL, max 254, UNIQUE LOWER(email)"
+        varchar password_hash "NOT NULL, bcrypt"
+        varchar name "NOT NULL, 2-60"
+        varchar role "NOT NULL, BUYER DEALER ADMIN"
+        char locale "NOT NULL, pl en"
+        timestamptz created_at "NOT NULL"
+    }
+
+    companies {
+        integer id PK "IDENTITY"
+        integer user_id FK, UK "NOT NULL, users.id"
+        varchar name "NOT NULL, 2-120"
+        varchar city "NOT NULL, 2-80"
+        varchar phone "NULL"
+        varchar status "NOT NULL, pending approved rejected"
+        integer reviewed_by FK "NULL, users.id (ADMIN)"
+        timestamptz reviewed_at "NULL gdy pending"
+        timestamptz created_at "NOT NULL"
+    }
+
+    brands {
+        smallint id PK "IDENTITY"
+        varchar name UK "NOT NULL"
+        varchar slug UK "NOT NULL, a-z 0-9 -"
+    }
+
+    auctions {
+        integer id PK "IDENTITY"
+        integer company_id FK "NOT NULL, companies.id"
+        smallint brand_id FK "NOT NULL, brands.id"
+        varchar title "NOT NULL, 5-120"
+        varchar model "NOT NULL, 1-60"
+        smallint year "NOT NULL, 1950-2100"
+        integer mileage_km "NOT NULL, 0-2000000"
+        varchar fuel "NOT NULL, CHECK lista"
+        varchar transmission "NOT NULL, manual automatic"
+        char origin_country "NOT NULL, kod kraju z listy"
+        char vin "NULL, 17 znaków"
+        text description "NOT NULL, max 5000"
+        bigint starting_price "NOT NULL, grosze"
+        bigint min_increment "NOT NULL, grosze, 5 wartości"
+        timestamptz starts_at "NOT NULL"
+        timestamptz ends_at "NOT NULL, przesuwa anti-sniping"
+        timestamptz original_ends_at "NOT NULL, koniec planowany"
+        varchar status "NOT NULL, scheduled active ended"
+        integer winning_bid_id FK "NULL, bids.id tej aukcji"
+        timestamptz closed_at "NULL, ustawia CRON"
+        timestamptz created_at "NOT NULL"
+    }
+
+    auction_images {
+        integer id PK "IDENTITY"
+        integer auction_id FK "NOT NULL, auctions.id"
+        varchar path UK "NOT NULL, tylko ścieżka"
+        smallint position "NOT NULL, 1-8, UNIQUE z auction_id"
+        timestamptz created_at "NOT NULL"
+    }
+
+    bids {
+        integer id PK "IDENTITY"
+        integer auction_id FK "NOT NULL, auctions.id"
+        integer user_id FK "NOT NULL, users.id"
+        bigint amount "NOT NULL, grosze, UNIQUE z auction_id"
+        timestamptz created_at "NOT NULL, clock_timestamp()"
+    }
+
+    notifications {
+        integer id PK "IDENTITY"
+        integer user_id FK "NOT NULL, users.id"
+        integer auction_id FK "NOT NULL, auctions.id"
+        varchar type "NOT NULL, outbid won auction_ended"
+        timestamptz created_at "NOT NULL"
+        timestamptz read_at "NULL = nieprzeczytane"
+    }
+```
+
+| Relacja | Krotność | Klucz obcy | `ON DELETE` i uzasadnienie |
+|---|---|---|---|
+| `users` – `companies` | 1:1 (konto 0..1, firma dokładnie 1) | `companies.user_id` `UNIQUE` | CASCADE: profil firmy jest częścią konta |
+| `users` (admin) – `companies` | 1:N, opcjonalna | `companies.reviewed_by` | SET NULL: usunięcie administratora nie blokuje firm |
+| `companies` – `auctions` | 1:N | `auctions.company_id` | RESTRICT: firmy z aukcjami nie usuwamy |
+| `brands` – `auctions` | 1:N | `auctions.brand_id` | RESTRICT: nie usuwamy marki używanej w aukcjach |
+| `auctions` – `auction_images` | 1:N (do 8 zdjęć) | `auction_images.auction_id` | CASCADE: zdjęcie nie istnieje bez aukcji (pliki kasuje aplikacja po `COMMIT`) |
+| `users` – `auctions` przez `bids` | N:M | `bids.user_id`, `bids.auction_id` | RESTRICT: aukcji z ofertami nie wolno usunąć (reguła biznesowa, 403 w aplikacji) |
+| `auctions` – `bids` (zwycięzca) | 1:1 opcjonalna | złożony `(winning_bid_id, id)` → `bids(id, auction_id)` | RESTRICT: zwycięska oferta musi należeć do tej samej aukcji |
+| `users` – `notifications` | 1:N | `notifications.user_id` | CASCADE: powiadomienia są częścią konta |
+| `auctions` – `notifications` | 1:N | `notifications.auction_id` | CASCADE: powiadomienie o usuniętej aukcji nie ma sensu |
+
+Aktualnej ceny nie przechowujemy: widok `auction_summary` liczy ją z najwyższej oferty (albo ceny wywoławczej)
+razem z liczbą ofert, prowadzącym, minimalną kolejną ofertą i okładką. Z widoku korzystają lista, szczegóły
+aukcji i panel firmy.
+
 ## Zasady developmentu
 
 - Branch dla każdej funkcji.
