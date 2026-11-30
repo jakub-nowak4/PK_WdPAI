@@ -993,6 +993,8 @@ button {
 }
 
 .auction-card__title a {
+    display: inline-block;
+    padding-block: var(--space-xs);
     color: var(--color-text);
     text-decoration: none;
 }
@@ -1166,6 +1168,9 @@ button {
 }
 
 .site-footer__links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
     color: var(--color-text-muted);
 }
 
