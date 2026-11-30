@@ -1,76 +1,60 @@
 const storageKey = 'theme';
-// Przycisków motywu może być kilka (nagłówek i stopka); wszystkie są synchronizowane.
-const themeToggles = document.querySelectorAll('[data-theme-toggle]');
+// Grup przełącznika może być kilka (nagłówek i stopka); wszystkie są synchronizowane.
+const options = document.querySelectorAll('[data-theme-option]');
 const colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
-function getCurrentTheme() {
-    return document.documentElement.dataset.theme === 'dark'
-        ? 'dark'
-        : 'light';
-}
-
-function getSavedTheme() {
+// Zwraca 'light', 'dark' albo 'system' (brak klucza lub wartość 'system').
+function getMode() {
     try {
         const theme = localStorage.getItem(storageKey);
-        return theme === 'light' || theme === 'dark' ? theme : null;
+        return theme === 'light' || theme === 'dark' ? theme : 'system';
     } catch (error) {
-        return null;
+        return 'system';
     }
 }
 
-function saveTheme(theme) {
+function saveMode(mode) {
     try {
-        localStorage.setItem(storageKey, theme);
+        if (mode === 'system') {
+            localStorage.removeItem(storageKey);
+        } else {
+            localStorage.setItem(storageKey, mode);
+        }
     } catch (error) {
         // Motyw nadal działa w bieżącym dokumencie.
     }
 }
 
-function syncThemeToggle() {
-    const isDark = getCurrentTheme() === 'dark';
+function applyMode(mode) {
+    const resolved = mode === 'system'
+        ? (colorSchemeQuery.matches ? 'dark' : 'light')
+        : mode;
+    document.documentElement.dataset.theme = resolved;
+}
 
-    themeToggles.forEach((toggle) => {
-        toggle.setAttribute('aria-pressed', String(isDark));
-        // Etykieta w języku interfejsu: teksty przychodzą z serwera (data-*).
-        const label = isDark
-            ? toggle.dataset.labelToLight
-            : toggle.dataset.labelToDark;
-        if (label) {
-            toggle.setAttribute('aria-label', label);
-            toggle.setAttribute('title', label);
-        }
-
-        // Ikona pokazuje działanie: księżyc włącza dark, słońce włącza light.
-        const icon = toggle.querySelector('.theme-toggle__icon');
-        if (icon) {
-            icon.textContent = isDark ? '☀️' : '🌙';
-        }
+function syncOptions(mode) {
+    options.forEach((option) => {
+        const active = option.dataset.themeOption === mode;
+        option.setAttribute('aria-pressed', String(active));
+        option.classList.toggle('segmented__item--active', active);
     });
 }
 
-function setTheme(theme, remember = true) {
-    document.documentElement.dataset.theme = theme;
-
-    if (remember) {
-        saveTheme(theme);
-    }
-
-    syncThemeToggle();
+function setMode(mode) {
+    saveMode(mode);
+    applyMode(mode);
+    syncOptions(mode);
 }
 
-themeToggles.forEach((toggle) => {
-    toggle.addEventListener('click', () => {
-        const nextTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
-        setTheme(nextTheme);
-    });
+options.forEach((option) => {
+    option.addEventListener('click', () => setMode(option.dataset.themeOption));
 });
 
-colorSchemeQuery.addEventListener('change', (event) => {
-    if (getSavedTheme() !== null) {
-        return;
+// Zmiana ustawienia systemu ma znaczenie tylko w trybie systemowym.
+colorSchemeQuery.addEventListener('change', () => {
+    if (getMode() === 'system') {
+        applyMode('system');
     }
-
-    setTheme(event.matches ? 'dark' : 'light', false);
 });
 
-syncThemeToggle();
+syncOptions(getMode());
