@@ -1,0 +1,8 @@
+# Pliki czytane w kontenerach Linuksa musza miec koncowki linii LF takze na Windows
+# (core.autocrlf=true): CRLF w shebangu entrypointu daje "exec ...: no such file or directory" (T-118).
+# Celowo bez globalnego `* text=auto eol=lf`: reszta repozytorium zachowuje dotychczasowe ustawienia.
+*.sh text eol=lf
+docker/cron/crontab text eol=lf
+docker/**/*.conf text eol=lf
+docker/**/Dockerfile text eol=lf
+docker/db/*.sql text eol=lf
