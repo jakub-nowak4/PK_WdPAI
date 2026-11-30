@@ -208,7 +208,7 @@ $endedNoBids = $panelState === 'ended' && (int) ($auction['bidCount'] ?? 0) === 
             <?= $e($t('bids.leading_wait', 'Prowadzisz – poczekaj na przebicie')) ?>
         </button>
         <button class="button button--accent button--block bid-bar__submit" type="button" data-bid-open-bar<?= $isLeading ? ' hidden' : '' ?>>
-            <span data-place-label><?= $e($placeLabel) ?></span> (<span data-min-next-bid><?= $e($money($auction['minNextBid'])) ?></span>)
+            <span><span data-place-label><?= $e($placeLabel) ?></span> (<span data-min-next-bid><?= $e($money($auction['minNextBid'])) ?></span>)</span>
         </button>
         <p class="bid-bar__rule"><?= $e($antiSniping) ?></p>
     </div>
