@@ -256,6 +256,11 @@ abstract class AppController
     */
     protected function verifyCsrf(Request $request): void
     {
+        // Bez sesji (POST bez ciasteczka sesji) nie ma tokenu do porównania: to zwykły 403.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            throw HttpException::csrfInvalid();
+        }
+
         $sent = $request->post('csrfToken');
 
         if (!is_string($sent)) {

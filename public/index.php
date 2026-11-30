@@ -63,7 +63,12 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
-session_start();
+// Sesję uruchamiamy, gdy przeglądarka przysłała ciasteczko sesji albo gdy to GET strony HTML.
+// POST bez ciasteczka (np. z obcej strony) nie tworzy sesji i nie wysyła Set-Cookie, więc nie
+// nadpisze ofierze ciasteczka. Bez sesji CSRF kończy się 403, a gość jest gościem (T-112).
+if ($request->cookie(session_name()) !== null || $request->mayStartSession()) {
+    session_start();
+}
 
 // Baza: Database łączy się leniwie. Serwisy z bazą to fabryki, wywoływane dopiero
 // przy pierwszym kontrolerze, który ich potrzebuje (makiety i strony błędów nie łączą się z bazą).
