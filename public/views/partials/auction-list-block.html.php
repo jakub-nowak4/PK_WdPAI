@@ -27,7 +27,16 @@
             <span class="status-label status-label--active"><span class="status-label__dot" aria-hidden="true"></span><?= $e($t('auction.live', 'LIVE 24/7')) ?></span>
         </header>
 
-        <?php if ($auctions === []): ?>
+        <?php if ($auctions === [] && $total > 0): ?>
+            <?php
+            $firstPageQuery = array_filter($filters, static fn (string $v): bool => $v !== '');
+            $firstPageQuery['page'] = 1;
+            ?>
+            <div class="empty-state">
+                <h3 class="empty-state__title"><?= $e($t('auction.page_out_of_range', 'Ta strona nie ma wyników.')) ?></h3>
+                <a class="button button--secondary" href="/auctions?<?= $e(http_build_query($firstPageQuery)) ?>"><?= $e($t('auction.go_first_page', 'Przejdź do pierwszej strony')) ?></a>
+            </div>
+        <?php elseif ($auctions === []): ?>
             <div class="empty-state">
                 <h3 class="empty-state__title"><?= $e($t('auction.empty', 'Brak aukcji spełniających kryteria')) ?></h3>
                 <a class="button button--secondary" href="/auctions"><?= $e($t('filters.clear', 'Wyczyść filtry')) ?></a>

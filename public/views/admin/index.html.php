@@ -69,8 +69,12 @@ $statusLabels = [
 
         <?php if ($companies === []): ?>
             <div class="empty-state">
-                <p class="empty-state__title"><?= $e($t('admin.empty_title', 'Brak firm do zatwierdzenia')) ?></p>
-                <p class="empty-state__text"><?= $e($t('admin.empty_text', 'Nowe zgłoszenia pojawią się tutaj.')) ?></p>
+                <?php if ($status === 'all'): ?>
+                    <p class="empty-state__title"><?= $e($t('admin.empty_title', 'Brak firm do zatwierdzenia')) ?></p>
+                    <p class="empty-state__text"><?= $e($t('admin.empty_text', 'Nowe zgłoszenia pojawią się tutaj.')) ?></p>
+                <?php else: ?>
+                    <p class="empty-state__title"><?= $e($t('admin.empty.' . $status, 'Brak firm w tej kategorii.')) ?></p>
+                <?php endif; ?>
             </div>
         <?php else: ?>
             <table class="data-table">
