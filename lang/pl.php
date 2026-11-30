@@ -214,6 +214,7 @@ return [
     'admin.error_not_pending' => 'Ta firma została już rozpatrzona. Odśwież listę.',
 
     // Zarządzanie kontami (API administratora)
+    'admin.users.title' => 'Użytkownicy',
     'admin.users.error.not_found' => 'Nie znaleziono użytkownika.',
     'admin.users.error.own_account' => 'Nie możesz zablokować ani usunąć własnego konta.',
     'admin.users.error.admin_account' => 'Kont administratorów nie można blokować ani usuwać.',
@@ -413,6 +414,7 @@ return [
     'page.company_create.title' => 'Dodaj aukcję',
     'page.company_delete.title' => 'Usuń aukcję',
     'page.admin.title' => 'Panel administratora',
+    'page.admin.users.title' => 'Użytkownicy',
 
     // Szczegóły aukcji: dane pojazdu, panel licytacji, historia i okno potwierdzenia (T-030)
     'common.clear' => 'Wyczyść',

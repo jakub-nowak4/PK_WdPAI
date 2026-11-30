@@ -214,6 +214,7 @@ return [
     'admin.error_not_pending' => 'This company has already been reviewed. Refresh the list.',
 
     // Account management (admin API)
+    'admin.users.title' => 'Users',
     'admin.users.error.not_found' => 'User not found.',
     'admin.users.error.own_account' => 'You cannot block or delete your own account.',
     'admin.users.error.admin_account' => 'Administrator accounts cannot be blocked or deleted.',
@@ -413,6 +414,7 @@ return [
     'page.company_create.title' => 'Add auction',
     'page.company_delete.title' => 'Delete auction',
     'page.admin.title' => 'Administrator panel',
+    'page.admin.users.title' => 'Users',
 
     // Auction details: vehicle data, bidding panel, history and confirmation dialog (T-030)
     'common.clear' => 'Clear',
