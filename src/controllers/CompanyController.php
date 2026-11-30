@@ -11,6 +11,7 @@ use App\Model\Company;
 use App\Model\Role;
 use App\Repository\BrandRepository;
 use App\Repository\CompanyRepository;
+use App\Repository\UserRepository;
 use App\Request;
 use App\Service\AuctionCreationService;
 use App\Service\AuctionDeletionService;
@@ -31,6 +32,7 @@ final class CompanyController extends AppController
         Translator $translator,
         CurrentUserProvider $currentUsers,
         private readonly CompanyRepository $companies,
+        private readonly UserRepository $users,
         private readonly BrandRepository $brands,
         private readonly AuctionCreationService $auctionCreation,
         private readonly AuctionDeletionService $auctionDeletion,
@@ -175,12 +177,21 @@ final class CompanyController extends AppController
     /*
     Guard tras firmy (docs/api.md, 1.5): rola DEALER (requireRole: gość 401, inna rola 403),
     potem firma z bazy po userId. Status zawsze z bazy, nie z sesji, więc decyzja administratora
-    działa od razu. Firma pending lub rejected (albo brak profilu) to 403 z ekranem
+    działa od razu. Zablokowane konto to 403 account_blocked (errors/403). Firma pending lub rejected (albo brak profilu) to 403 z ekranem
     "konto czeka na zatwierdzenie" (ErrorController). Zwraca zatwierdzoną firmę.
     */
     private function requireApprovedCompany(): Company
     {
         $userId = $this->requireRole(Role::Dealer);
+
+        // Konto usunięte z bazy to brak logowania; zablokowane przez administratora to 403 account_blocked
+        // (docs/api.md 1.5 i 4), także dla firmy zatwierdzonej i przed sprawdzeniem jej statusu.
+        $user = $this->users->findById($userId) ?? throw HttpException::unauthorized();
+
+        if ($user->isBlocked()) {
+            throw HttpException::forbidden('auth.account_blocked', 'account_blocked');
+        }
+
         $company = $this->companies->findByUserId($userId);
 
         if ($company === null) {
