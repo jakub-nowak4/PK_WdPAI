@@ -111,6 +111,33 @@ final class UserRepository extends BaseRepository
         return $statement->rowCount() > 0;
     }
 
+    // Blokada wiersza konta na czas usuwania (SELECT ... FOR UPDATE); wołać tylko w transakcji serwisu.
+    public function findByIdForUpdate(int $id): ?User
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT ' . self::COLUMNS . ' FROM users WHERE id = :id FOR UPDATE'
+        );
+        $statement->execute(['id' => $id]);
+        $row = $statement->fetch();
+
+        return $row === false ? null : $this->mapRow($row);
+    }
+
+    // Historia konta, która blokuje usunięcie: oferta albo firma z co najmniej jedną aukcją (docs/api.md 3.4).
+    public function hasHistory(int $id): bool
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT EXISTS (SELECT 1 FROM bids WHERE user_id = :bidder_id)
+                 OR EXISTS (
+                     SELECT 1 FROM auctions a JOIN companies c ON c.id = a.company_id WHERE c.user_id = :owner_id
+                 )'
+        );
+        // Dwa osobne parametry: przy EMULATE_PREPARES = false PDO nie pozwala powtórzyć tej samej nazwy.
+        $statement->execute(['bidder_id' => $id, 'owner_id' => $id]);
+
+        return (bool) $statement->fetchColumn();
+    }
+
     // Samo DELETE bez reguł; sprawdzenie historii i transakcję prowadzi serwis (docs/api.md 3.4).
     // Konto z ofertami lub aukcjami zatrzymuje FK RESTRICT (PDOException 23001/23503).
     public function delete(int $id): bool
