@@ -124,6 +124,20 @@ final class Request
         return strtoupper($this->method);
     }
 
+    /*
+    Czy to żądanie może założyć NOWĄ sesję (i wysłać Set-Cookie z identyfikatorem), gdy przeglądarka
+    nie przysłała ciasteczka sesji. Tak: GET i HEAD stron HTML (layout potrzebuje tokenu CSRF dla
+    przełącznika języka, formularzy i flasha). Nie: POST i inne metody zmieniające stan oraz /api/*.
+    Obca strona potrafi wysłać POST bez ciasteczka (SameSite=Lax go nie dołącza), a odpowiedź z
+    Set-Cookie nadpisałaby ofierze ważne ciasteczko i wylogowała ją (np. POST /logout, /language).
+    Poprawny POST zawsze ma ciasteczko, bo formularz został wcześniej wyświetlony przez GET.
+    */
+    public function mayStartSession(): bool
+    {
+        return in_array($this->method(), ['GET', 'HEAD'], true)
+            && !str_starts_with($this->path(), '/api/');
+    }
+
     public function isPost(): bool
     {
         return $this->method() === 'POST';
