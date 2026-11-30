@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Exception\AccountBlockedException;
 use App\Exception\InvalidCredentialsException;
 use App\Exception\MailException;
 use App\Exception\ValidationException;
@@ -153,6 +154,7 @@ final class AuthService
      *
      * @throws ValidationException
      * @throws InvalidCredentialsException
+     * @throws AccountBlockedException poprawne hasło, ale konto zablokowane (403)
      */
     public function login(string $email, string $password): User
     {
@@ -181,6 +183,11 @@ final class AuthService
         // Bajt \0 kończy hasło dla crypt(), więc "abc\0x" przeszłoby jako "abc"; rejestracja takich haseł nie przyjmuje.
         if ($user === null || !$passwordMatches || str_contains($password, "\0")) {
             throw new InvalidCredentialsException($this->translator->translate('auth.invalid_credentials'));
+        }
+
+        // Dopiero po poprawnym haśle, więc komunikat widzi tylko właściciel konta (nie ujawnia, czy e-mail istnieje).
+        if ($user->isBlocked()) {
+            throw new AccountBlockedException($this->translator->translate('auth.account_blocked'));
         }
 
         return $user;

@@ -121,6 +121,7 @@ return [
     // Login
     'auth.invalid_credentials' => 'Invalid e-mail or password.',
     'auth.logged_out' => 'You have been logged out.',
+    'auth.account_blocked' => 'This account is blocked.',
 
     // Registration
     'register.success' => 'Your account has been created. Welcome to MotoBid!',
