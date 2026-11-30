@@ -273,6 +273,40 @@ abstract class AppController
     }
 
     /*
+    Odpowiedź JSON dla endpointów /api/* (docs/api.md, 1.2). Bez exit: akcja może jeszcze
+    pracować po odpowiedzi (np. e-mail po fastcgi_finish_request()).
+    PHP-FPM przekazuje Nginxowi sam kod 422 bez frazy (statusText w fetch jest pusty),
+    więc linię statusu podajemy jawnie; inne używane kody mają frazę z Nginxa.
+
+    @param array<string, mixed> $payload
+    @param array<string, string> $headers dodatkowe nagłówki, np. Location przy 201
+    */
+    protected function json(int $status, array $payload, array $headers = []): void
+    {
+        http_response_code($status);
+
+        if ($status === 422) {
+            header('HTTP/1.1 422 Unprocessable Content', true, 422);
+        }
+
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+
+        foreach ($headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
+
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    // 204 bez ciała i bez Content-Type (np. po DELETE /api/users/{id}); też bez exit.
+    protected function noContent(): void
+    {
+        http_response_code(204);
+        header('Cache-Control: no-store');
+    }
+
+    /*
     Komunikat jednorazowy po 303 (docs/api.md, 1.6): typ success|error|info i klucz
     tłumaczenia. Widok odczyta i usunie go z sesji przy następnym renderze.
     */
