@@ -104,7 +104,7 @@ abstract class AppController
     /*
     Zalogowany użytkownik dla layoutu albo null (gość). Sesja daje tylko id; nazwę, status
     firmy i licznik powiadomień czyta CurrentUserProvider z bazy. Konto usunięte z bazy
-    kończy sesję (czyścimy userId i role), więc nie zostaje "duch" bez danych.
+    albo zablokowane kończy sesję (czyścimy userId i role), więc nie zostaje "duch" bez danych.
     @return array{id: int, name: string, initials: string, role: string, unreadCount: int, approved: bool}|null
     */
     private function loadCurrentUser(): ?array
