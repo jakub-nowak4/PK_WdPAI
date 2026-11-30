@@ -72,6 +72,7 @@ return [
     'auction.error.not_found' => 'Nie znaleziono aukcji.',
     'auction.won.error.not_winner' => 'Ten ekran widzi tylko zwycięzca aukcji.',
     'bid.error.forbidden_role' => 'Tylko konto kupującego może składać oferty.',
+    'bid.error.account_blocked' => 'Twoje konto jest zablokowane.',
     'bid.error.own_auction' => 'Nie możesz licytować własnej aukcji.',
     'bid.error.not_active' => 'Ta aukcja nie przyjmuje już ofert.',
     'bid.error.already_leading' => 'Twoja oferta już prowadzi w tej aukcji.',

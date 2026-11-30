@@ -72,6 +72,7 @@ return [
     'auction.error.not_found' => 'Auction not found.',
     'auction.won.error.not_winner' => 'Only the winner of the auction can see this page.',
     'bid.error.forbidden_role' => 'Only a buyer account can place bids.',
+    'bid.error.account_blocked' => 'Your account is blocked.',
     'bid.error.own_auction' => 'You cannot bid on your own auction.',
     'bid.error.not_active' => 'This auction no longer accepts bids.',
     'bid.error.already_leading' => 'Your bid is already leading in this auction.',
