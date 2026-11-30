@@ -1,20 +1,59 @@
-# PK_WdPAI
+# MotoBid
 
-Lokalne środowisko developmentowe aplikacji PHP uruchamiane z użyciem Docker Compose.
+Platforma aukcji samochodów sprowadzanych z zagranicy, z ceną i czasem do końca aktualizowanymi na żywo.
+Projekt indywidualny z przedmiotu Projektowanie Aplikacji Internetowych (Politechnika Krakowska):
+PHP 8.3 bez frameworka, własny MVC, PostgreSQL, Docker Compose.
+
+## Problem
+
+Kupujący auta sprowadzane z zagranicy muszą dziś śledzić oferty na wielu stronach i licytować bez pewności,
+że widzą aktualną cenę. MotoBid zbiera aukcje zweryfikowanych firm w jednym miejscu i pokazuje cenę oraz czas
+do końca na żywo, a serwer pilnuje uczciwości licytacji: koniec aukcji liczy czas serwera, oferta jest
+zapisywana w transakcji z blokadą wiersza, a oferta w ostatnich 30 sekundach przedłuża aukcję.
+
+W serwisie są trzy role zapisane w bazie:
+
+- **kupujący** (`BUYER`): przegląda aukcje, licytuje, widzi swoje oferty, powiadomienia i wygrane;
+- **firma** (`DEALER`): wystawia auta i zarządza swoimi aukcjami; konto działa dopiero po zatwierdzeniu
+  przez administratora;
+- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm.
+
+Gość może przeglądać aukcje, ale żeby licytować, musi się zalogować.
 
 ## Funkcje
 
-| Obszar | Co robi |
-|---|---|
-| Strona startowa | Krótki opis funkcji |
+Stan na gałęzi `main`.
+
+| Obszar | Co robi | Stan |
+|---|---|---|
+| Lista aukcji | `/` i `/auctions`: aukcje aktywne i zaplanowane z bazy, wyszukiwanie po frazie, filtr marki i ceny maksymalnej, sortowanie, 12 aukcji na stronę; filtry w adresie (`/auctions?brand=bmw&sort=ending`) | działa |
+| Szczegóły aukcji | zdjęcia, dane auta, aktualna cena, minimalna kolejna oferta, historia ofert, odliczanie do końca | działa |
+| Konta | rejestracja kupującego, rejestracja firmy (konto i firma w jednej transakcji), logowanie, wylogowanie (`POST` z tokenem CSRF), e-mail powitalny | działa |
+| Licytacja na żywo | Fetch API: odpytywanie stanu aukcji co 3 s i składanie oferty bez przeładowania strony; oferta w transakcji z `SELECT ... FOR UPDATE`, czas serwera, przedłużenie o 30 s przy ofercie w końcówce | działa |
+| Przebicie | powiadomienie w serwisie (w transakcji oferty) i e-mail do przebitego | działa |
+| Moje oferty | oferty kupującego z filtrem statusu: prowadzisz, przebity, wygrana, przegrana | działa |
+| Aukcja wygrana | ekran wyniku tylko dla zwycięzcy aukcji zamkniętej przez CRON | działa |
+| Powiadomienia | 50 najnowszych powiadomień, oznaczanie wszystkich jako przeczytane | działa |
+| Panel firmy | lista aukcji firmy, dodanie aukcji z 1–8 zdjęciami (rozmiar, rzeczywisty MIME, rozszerzenie, losowa nazwa, w bazie tylko ścieżka), usunięcie aukcji bez ofert (z ofertami: 403) | działa |
+| Panel administratora | lista firm według statusu, zatwierdzanie i odrzucanie (decyzja w transakcji, ponowna decyzja: 409) | działa |
+| CRON | co minutę zamyka aukcje po czasie, ustala zwycięzcę, tworzy powiadomienia i wysyła e-mail „Wygrałeś” (opis niżej) | działa |
+| Język | przełącznik PL/EN, teksty i komunikaty walidacji z `lang/pl.php` i `lang/en.php` | działa |
+| Motyw | przełącznik jasny/ciemny (`data-theme` na `<html>`, zapis w `localStorage`, skrypt w `<head>` bez migania) | działa; opcja „systemowy” w toku (T-091) |
+| Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
+| Zarządzanie kontami | administrator blokuje i usuwa konta przez Fetch API (`/admin/users`, `PATCH`/`DELETE /api/users/{id}`) | w toku (T-093–T-097) |
+| Bezpieczeństwo | limit nieudanych prób logowania (T-098), HTTPS lokalnie (T-099), tabela Security Bingo (T-053) | w toku |
+| Jakość i wdrożenie | testy jednostkowe (PHPUnit), raport WCAG, zrzuty ekranu, wdrożenie na serwer | w toku |
 
 ## Tech stack
 
 | Warstwa | Technologie |
 |---|---|
-| Backend | PHP 8.3 |
+| Backend | PHP 8.3 (PHP-FPM), własny MVC, Composer (autoload PSR-4) |
+| Frontend | HTML, CSS (zmienne CSS, Flexbox/Grid, mobile first), JavaScript bez frameworka (moduły, Fetch API) |
 | Serwer HTTP | Nginx |
-| Baza danych | PostgreSQL 18 |
+| Baza danych | PostgreSQL 18 (PDO, zapytania parametryzowane) |
+| Poczta | własny klient SMTP (`App\Service\MailService`), lokalnie Mailpit |
+| Zadania cykliczne | usługa `cron` (BusyBox `crond`) |
 | Konteneryzacja | Docker Compose |
 
 ## Szybki start
@@ -60,9 +99,6 @@ Hasła są zapisane w bazie wyłącznie jako hashe bcrypt. Dane demo zawierają 
 5 aktywnych (w tym jedna bez ofert), 3 zakończone (ze zwycięzcą, z przedłużeniem anty-snipingiem
 i bez ofert) oraz przykładowe powiadomienia. Czasy są liczone względem momentu importu, więc aukcje
 aktywne kończą się po kilku dniach od pierwszego startu bazy.
-
-Logowanie nie jest jeszcze zaimplementowane: ekrany są na razie makietami z danymi demo
-w kodzie, a konta powyżej istnieją tylko w bazie.
 
 ## CRON: zamykanie aukcji
 
