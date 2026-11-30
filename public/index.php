@@ -11,6 +11,7 @@ use App\Controller\DefaultController;
 use App\Controller\ErrorController;
 use App\Controller\LanguageController;
 use App\Controller\SecurityController;
+use App\Controller\UserApiController;
 use App\Exception\HttpException;
 use App\Database;
 use App\Repository\AuctionImageRepository;
@@ -40,6 +41,7 @@ use App\Service\NotificationService;
 use App\Service\OutbidNotifier;
 use App\Service\Translator;
 use App\Service\UploadService;
+use App\Service\UserAdminService;
 use App\Service\WelcomeMailService;
 use App\Service\WonAuctionService;
 
@@ -189,6 +191,12 @@ $routing = new Routing([
         $database->getConnection(),
         $translator,
     ),
+    // Konta dla administratora (GET/PATCH/DELETE /api/users): transakcja usuwania na tym samym PDO co repozytorium.
+    UserAdminService::class => static fn (): UserAdminService => new UserAdminService(
+        new UserRepository($database->getConnection()),
+        $database->getConnection(),
+        $translator,
+    ),
 ]);
 
 $routing->get('/auctions', AuctionController::class, 'index');
@@ -208,6 +216,10 @@ $routing->get('/', DefaultController::class, 'index');
 // Polling co 3 s tylko czyta sesję (id i rola): router zwalnia jej blokadę przed połączeniem z bazą.
 $routing->get('/api/auctions/{id}/state', BidApiController::class, 'state', releaseSession: true);
 $routing->post('/api/auctions/{id}/bids', BidApiController::class, 'placeBid');
+// Zarządzanie kontami przez Fetch API (docs/api.md 3.4): PATCH i DELETE tylko dla tras /api/*.
+$routing->get('/api/users', UserApiController::class, 'index');
+$routing->patch('/api/users/{id}/block', UserApiController::class, 'block');
+$routing->delete('/api/users/{id}', UserApiController::class, 'delete');
 $routing->post('/notifications/read', AccountController::class, 'readNotifications');
 $routing->post('/company/auctions', CompanyController::class, 'store');
 $routing->post('/company/auctions/{id}/delete', CompanyController::class, 'delete');
