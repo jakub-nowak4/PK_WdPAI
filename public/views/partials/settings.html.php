@@ -1,6 +1,6 @@
 <?php
 /**
- * Przelacznik jezyka i przycisk motywu (naglowek i stopka).
+ * Przelacznik jezyka i motywu (jasny, ciemny, systemowy) (naglowek i stopka).
  * @var callable $t
  * @var callable $e
  * @var string $lang
@@ -20,10 +20,10 @@
     <?php endforeach; ?>
 </form>
 
-<button class="theme-toggle" type="button" data-theme-toggle
-        data-label-to-dark="<?= $e($t('theme.to_dark', 'Włącz ciemny motyw')) ?>"
-        data-label-to-light="<?= $e($t('theme.to_light', 'Włącz jasny motyw')) ?>"
-        aria-label="<?= $e($t('theme.to_dark', 'Włącz ciemny motyw')) ?>"
-        aria-pressed="false" title="<?= $e($t('theme.to_dark', 'Włącz ciemny motyw')) ?>">
-    <span class="theme-toggle__icon" aria-hidden="true">🌙</span>
-</button>
+<div class="segmented" role="group" aria-label="<?= $e($t('theme.toggle', 'Zmień motyw')) ?>">
+    <?php foreach (['light' => 'Jasny', 'dark' => 'Ciemny', 'system' => 'Systemowy'] as $mode => $fallback): ?>
+        <button class="segmented__item" type="button" data-theme-option="<?= $e($mode) ?>" aria-pressed="false">
+            <?= $e($t('theme.' . $mode, $fallback)) ?>
+        </button>
+    <?php endforeach; ?>
+</div>

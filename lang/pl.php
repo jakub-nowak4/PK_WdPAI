@@ -35,6 +35,8 @@ return [
     'theme.to_dark' => 'Włącz ciemny motyw',
     'theme.to_light' => 'Włącz jasny motyw',
     'theme.system' => 'Systemowy',
+    'theme.light' => 'Jasny',
+    'theme.dark' => 'Ciemny',
     'common.cancel' => 'Anuluj',
     'common.close' => 'Zamknij',
     'common.mock_notice' => 'MAKIETA: dane przykładowe, nie pochodzą z bazy.',
