@@ -1278,7 +1278,7 @@ button {
 /* ---------- Szczegóły aukcji (ekran 03): układ, okruszki, nagłówek ---------- */
 .breadcrumbs__list {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-sm);
     padding: 0;
@@ -1288,7 +1288,7 @@ button {
     list-style: none;
 }
 
-/* Bez zawijania listy: separator zawsze stoi w tej samej linii co swój element (T-047). */
+/* Człony nie łamią się wewnętrznie; lista może zawinąć się między członami (T-047, T-087). */
 .breadcrumbs__list li {
     display: flex;
     flex: none;
@@ -1302,15 +1302,17 @@ button {
     display: block;
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     line-height: var(--touch-target);
     text-overflow: ellipsis;
 }
 
-.breadcrumbs__list li + li::before {
+/* Separator na końcu poprzedniego członu (T-087): po zawinięciu nowa linia nie zaczyna się od "›". */
+.breadcrumbs__list li:not(:last-child)::after {
     content: "›";
     flex: none;
-    margin-right: var(--space-sm);
+    margin-left: var(--space-sm);
     color: var(--color-text-subtle);
 }
 
