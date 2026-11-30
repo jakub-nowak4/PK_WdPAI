@@ -70,6 +70,24 @@ final class Routing
         $this->add('POST', $path, $controller, $action);
     }
 
+    /**
+     * Tylko dla tras /api/* wołanych przez fetch() (docs/api.md 1.2); trasy HTML zostają przy GET i POST.
+     *
+     * @param class-string<AppController> $controller
+     */
+    public function patch(string $path, string $controller, string $action): void
+    {
+        $this->add('PATCH', $path, $controller, $action);
+    }
+
+    /**
+     * @param class-string<AppController> $controller
+     */
+    public function delete(string $path, string $controller, string $action): void
+    {
+        $this->add('DELETE', $path, $controller, $action);
+    }
+
     private function add(
         string $method,
         string $path,
@@ -130,8 +148,10 @@ final class Routing
     Wywołuje akcję pasującej trasy albo rzuca HttpException (400 lub 404).
     Trasy statyczne mają pierwszeństwo przed trasami z parametrem.
     Trasa tylko dla innej metody HTTP jest traktowana jak brak trasy (404).
+    Metoda jest porównywana dosłownie (GET, POST, PATCH, DELETE), więc ta sama ścieżka
+    może mieć osobne trasy dla różnych metod; inna metoda niż zarejestrowana to 404.
     HEAD jest obsługiwany jak GET: szuka trasy GET i uruchamia jej akcję, a ciała
-    odpowiedzi nie wysyła PHP (HEAD nie trafia do tras POST, więc nic nie modyfikuje).
+    odpowiedzi nie wysyła PHP (HEAD nie trafia do tras POST, PATCH ani DELETE, więc nic nie modyfikuje).
     */
     public function dispatch(Request $request): void
     {
