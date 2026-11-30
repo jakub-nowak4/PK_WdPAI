@@ -209,6 +209,108 @@ kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
 
 Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny szablon to `.env.example`.
 
+## Routing i API
+
+Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `$routing->post(...)`); nazwy kontrolera
+nigdy nie bierzemy z adresu. Router obsługuje `GET` i `POST` i dopasowuje ścieżkę w dwóch krokach:
+najpierw kształt (każdy `{parametr}` to jeden segment, wyrażenie regularne budowane z wzorca trasy),
+potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$` i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL).
+Trasy statyczne są rejestrowane przed trasami z parametrem. Każdy `POST` wymaga tokenu CSRF
+(pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API), a po sukcesie przekierowuje
+kodem 303 (Post/Redirect/Get).
+
+### Kody błędów
+
+| Kod | Kiedy | Przykład |
+|---|---|---|
+| 400 | zły format parametru ścieżki lub query, niepoprawny UTF-8 albo JSON, nieobsługiwany język | `/auctions/abc`, `/auctions/0`, `/auctions/007`, `/auctions?sort=cheap` |
+| 401 | brak zalogowania; w HTML przekierowanie 303 na `/login`, w API JSON `login_required`; nieudane logowanie to formularz z kodem 401 | `/my-bids` jako gość, `POST /api/auctions/1/bids` bez sesji |
+| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
+| 404 | nieznany adres, zła metoda dla istniejącej ścieżki albo nieistniejący zasób | `/aukcje`, `/auctions/5/foo`, `GET /logout`, `/auctions/999999` |
+| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail | drugie zatwierdzenie tej samej firmy |
+| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia | oferta poniżej minimalnej |
+| 500 | nieoczekiwany wyjątek; szczegóły tylko w logu | – |
+
+### Lista aukcji: parametry query
+
+Filtry żyją w adresie, więc wynik można zapisać i udostępnić, np. `/auctions?brand=bmw&sort=ending`
+albo `/auctions?q=bmw+530d&brand=bmw&priceMax=80000&sort=ending&page=2`.
+
+| Parametr | Format | Domyślnie | Znaczenie |
+|---|---|---|---|
+| `q` | tekst do 100 znaków | brak filtra | fraza w tytule lub marce, każde słowo musi pasować |
+| `brand` | `^[a-z0-9-]{1,40}$` | brak filtra | marka ze słownika `brands` (np. `bmw`, `mercedes-benz`) |
+| `priceMax` | liczba całkowita 1…100000000 (zł) | brak filtra | aktualna cena nie wyższa niż podana |
+| `sort` | `ending`, `newest`, `price_asc`, `price_desc` | `ending` | kolejność: najbliższy koniec, najnowsze, cena rosnąco, cena malejąco |
+| `page` | liczba całkowita 1…1000 | `1` | strona (12 aukcji) |
+
+Zły format parametru daje 400, pusty parametr oznacza brak filtra, a brak wyników to 200 z pustą listą.
+
+### Trasy HTML
+
+| Metoda | Ścieżka | Kontroler::akcja | Dostęp | Kody |
+|---|---|---|---|---|
+| GET | `/` | `DefaultController::index` | publiczny | 200 |
+| GET | `/auctions` | `AuctionController::index` | publiczny | 200, 400 |
+| GET | `/auctions/{id}` | `AuctionController::show` | publiczny | 200, 400, 404 |
+| GET | `/auctions/{id}/won` | `AuctionController::won` | zwycięzca aukcji | 200, 303, 400, 403, 404 |
+| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422 |
+| POST | `/logout` | `SecurityController::logout` | zalogowany | 303, 403 |
+| GET, POST | `/register` | `SecurityController::register` | gość | 200, 303, 403, 409, 422 |
+| GET, POST | `/register/company` | `SecurityController::registerCompany` | gość | 200, 303, 403, 409, 422 |
+| GET | `/account/pending` | `AccountController::pending` | firma | 200, 303, 403 |
+| GET | `/my-bids?status=` | `AccountController::myBids` | kupujący | 200, 303, 400, 403 |
+| GET | `/notifications` | `AccountController::notifications` | zalogowany | 200, 303 |
+| POST | `/notifications/read` | `AccountController::readNotifications` | zalogowany | 303, 403 |
+| GET | `/company` | `CompanyController::index` | firma zatwierdzona | 200, 303, 403 |
+| GET | `/company/auctions/new` | `CompanyController::create` | firma zatwierdzona | 200, 303, 403 |
+| POST | `/company/auctions` | `CompanyController::store` | firma zatwierdzona | 303, 403, 422 |
+| GET | `/company/auctions/{id}/delete` | `CompanyController::confirmDelete` | firma-właściciel | 200, 303, 400, 403, 404 |
+| POST | `/company/auctions/{id}/delete` | `CompanyController::delete` | firma-właściciel | 303, 400, 403, 404 |
+| GET | `/admin?status=` | `AdminController::index` | administrator | 200, 303, 400, 403 |
+| POST | `/admin/companies/{id}/approve` | `AdminController::approve` | administrator | 303, 400, 403, 404, 409 |
+| POST | `/admin/companies/{id}/reject` | `AdminController::reject` | administrator | 303, 400, 403, 404, 409 |
+| POST | `/language` | `LanguageController::change` | publiczny | 303, 400, 403 |
+| dowolna | nieznany adres | `ErrorController::handle` | publiczny | 404 |
+
+Kod 303 na trasach chronionych to przekierowanie gościa na `/login`; na trasach `POST` to przekierowanie po sukcesie.
+
+### Endpointy JSON (Fetch API)
+
+| Metoda | Ścieżka | Kontroler::akcja | Dostęp | Kody |
+|---|---|---|---|---|
+| GET | `/api/auctions/{id}/state` | `BidApiController::state` | publiczny | 200, 400, 404 |
+| POST | `/api/auctions/{id}/bids` | `BidApiController::placeBid` | kupujący | 201, 400, 401, 403, 404, 409, 422 |
+
+`GET /api/auctions/{id}/state` zwraca stan aukcji odpytywany co 3 s (cena, liczba ofert, czas do końca
+liczony przez serwer, ostatnie oferty i stan oglądającego; przykład skrócony):
+
+```json
+{
+  "auction": { "id": 42, "status": "active", "currentPrice": 4550000, "currentPriceFormatted": "45 500 zł",
+               "minNextBid": 4600000, "bidCount": 7, "endsAt": "2026-11-20T18:00:30+01:00",
+               "secondsLeft": 754, "extended": true },
+  "serverTime": "2026-11-20T17:47:56+01:00",
+  "recentBids": [ { "amount": 4550000, "bidder": "Licytujący 3", "isYou": false } ],
+  "viewer": { "loggedIn": true, "role": "BUYER", "status": "outbid", "canBid": true }
+}
+```
+
+`POST /api/auctions/{id}/bids` przyjmuje `{"amount": 4600000}` (kwota w groszach) z nagłówkiem `X-CSRF-Token`
+i odpowiada 201 z ofertą, komunikatem i nowym stanem (nagłówek `Location: /api/auctions/{id}/state`).
+Błąd ma zawsze ten sam kształt; przy 409 i 422 dochodzi aktualny `state`, żeby JS od razu odświeżył cenę.
+Przykład 422 (skrócony):
+
+```json
+{ "error": { "code": "bid_too_low", "message": "Oferta jest za niska. Minimalna oferta: 46 000 zł.",
+             "field": "amount", "details": { "minNextBid": 4600000 } },
+  "state": { "auction": { "currentPrice": 4550000 } } }
+```
+
+Kody błędów oferty: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 403 `csrf_invalid` /
+`forbidden_role` / `own_auction`, 404 `auction_not_found`, 409 `auction_not_active` / `already_leading`,
+422 `amount_invalid` / `bid_too_low`. Nieznana ścieżka `/api/*` daje 404 `not_found` w JSON.
+
 ## Zasady developmentu
 
 - Branch dla każdej funkcji.
