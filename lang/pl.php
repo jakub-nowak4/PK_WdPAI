@@ -213,6 +213,13 @@ return [
     'admin.flash_rejected' => 'Firma została odrzucona.',
     'admin.error_not_pending' => 'Ta firma została już rozpatrzona. Odśwież listę.',
 
+    // Zarządzanie kontami (API administratora)
+    'admin.users.error.not_found' => 'Nie znaleziono użytkownika.',
+    'admin.users.error.own_account' => 'Nie możesz zablokować ani usunąć własnego konta.',
+    'admin.users.error.admin_account' => 'Kont administratorów nie można blokować ani usuwać.',
+    'admin.users.error.has_history' => 'To konto ma oferty lub aukcje. Zamiast usuwać, zablokuj je.',
+    'admin.users.error.is_blocked_invalid' => 'Nieprawidłowa wartość blokady.',
+
     // Panel firmy: lista aukcji i usuwanie
     'company.eyebrow' => 'Panel firmy',
     'company.title' => 'Pulpit aukcyjny firmy',
