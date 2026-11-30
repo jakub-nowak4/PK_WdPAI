@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Exception\AccountBlockedException;
 use App\Exception\InvalidCredentialsException;
 use App\Exception\ValidationException;
 use App\Request;
@@ -54,6 +55,16 @@ final class SecurityController extends AppController
             $this->render('security/login', [
                 'pageTitle' => $this->translator->translate('page.login.title'),
                 'errors' => $exception->errors(),
+                'old' => ['email' => $email],
+                'next' => $next ?? '',
+            ]);
+
+            return;
+        } catch (AccountBlockedException $exception) {
+            http_response_code(403);
+            $this->render('security/login', [
+                'pageTitle' => $this->translator->translate('page.login.title'),
+                'formError' => $exception->getMessage(),
                 'old' => ['email' => $email],
                 'next' => $next ?? '',
             ]);

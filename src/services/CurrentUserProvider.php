@@ -32,7 +32,7 @@ final class CurrentUserProvider
     /**
      * Tablica dla layoutu (`$currentUser`): id, name, initials, role, unreadCount, approved.
      * Dla firmy name to nazwa firmy, a approved to status zatwierdzenia; dla pozostałych
-     * ról approved jest true. Zwraca null, gdy konta już nie ma w bazie (sesja jest nieaktualna).
+     * ról approved jest true. Zwraca null, gdy konta już nie ma w bazie albo jest zablokowane (sesja jest nieaktualna).
      *
      * @return array{id: int, name: string, initials: string, role: string, unreadCount: int, approved: bool}|null
      */
@@ -45,7 +45,9 @@ final class CurrentUserProvider
 
         $user = $this->users->findById($userId);
 
-        if ($user === null) {
+        // Zablokowane konto traktujemy jak usunięte: kontroler czyści sesję, od następnego żądania to gość.
+        // Nie dokłada zapytania, bo to samo findById() i tak czyta konto do nagłówka.
+        if ($user === null || $user->isBlocked()) {
             return null;
         }
 
