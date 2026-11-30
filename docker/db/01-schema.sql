@@ -26,6 +26,7 @@ CREATE TABLE users (
     name           VARCHAR(60)  NOT NULL,
     role           VARCHAR(10)  NOT NULL DEFAULT 'BUYER',
     locale         CHAR(2)      NOT NULL DEFAULT 'pl',
+    is_blocked     BOOLEAN      NOT NULL DEFAULT false,
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CONSTRAINT users_role_chk   CHECK (role IN ('BUYER', 'DEALER', 'ADMIN')),
     CONSTRAINT users_locale_chk CHECK (locale IN ('pl', 'en')),
