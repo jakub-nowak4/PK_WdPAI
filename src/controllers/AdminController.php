@@ -39,6 +39,21 @@ final class AdminController extends AppController
     }
 
     /*
+    GET /admin/users (docs/api.md, wiersz 27). Tylko ADMIN (gość 401 -> 303 /login, inna rola 403),
+    tak jak /admin. Widok nie dostaje listy kont: tabelę wypełnia przeglądarka przez GET /api/users.
+    Token CSRF dla PATCH/DELETE jest już w <meta name="csrf-token"> layoutu.
+    */
+    public function users(): void
+    {
+        $this->requireRole(Role::Admin);
+
+        $this->render('admin/users', [
+            'pageTitle' => $this->translator->translate('page.admin.users.title'),
+            'activeTab' => 'users',
+        ]);
+    }
+
+    /*
     POST /admin/companies/{id}/approve. Kolejność: 401 -> 403 -> CSRF (403) -> 404 / 409 -> 303 /admin.
     */
     public function approve(int $id, Request $request): void
