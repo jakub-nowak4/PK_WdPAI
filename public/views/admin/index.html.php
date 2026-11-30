@@ -55,6 +55,11 @@ $statusLabels = [
         </section>
     <?php endif; ?>
 
+    <nav class="tabs" aria-label="<?= $e($t('admin.tabs.nav', 'Sekcje panelu administratora')) ?>">
+        <a class="tabs__item tabs__item--active" href="/admin"><?= $e($t('admin.tab.companies', 'Firmy')) ?></a>
+        <a class="tabs__item" href="/admin/users"><?= $e($t('admin.tab.users', 'Użytkownicy')) ?></a>
+    </nav>
+
     <nav class="tabs" aria-label="<?= $e($t('admin.tabs_label', 'Filtr statusu firm')) ?>">
         <?php foreach ($tabs as $key => $label): ?>
             <a class="tabs__item<?= $key === $status ? ' tabs__item--active' : '' ?>" href="/admin?status=<?= $e($key) ?>"<?= $key === $status ? ' aria-current="page"' : '' ?>><?= $e($label) ?></a>
