@@ -66,7 +66,14 @@ docker compose up --build -d
 docker compose exec php composer install
 ```
 
-Aplikacja: http://localhost:8080
+Adresy usług (porty domyślne z `.env.example`):
+
+| Usługa | Adres |
+|---|---|
+| Aplikacja (`server`) | http://localhost:8080 (`APP_PORT`) |
+| Mailpit, podgląd poczty | http://localhost:8025 (`MAILPIT_PORT`) |
+| pgAdmin | http://localhost:5050 (`PGADMIN_PORT`) |
+| PostgreSQL z hosta | `localhost:5433` (`POSTGRES_PORT`); w sieci Dockera `db:5432` |
 
 Katalog `vendor/` nie jest w repozytorium, więc na czystym klonie `composer install` jest
 potrzebny do wygenerowania autoloadera.
@@ -155,14 +162,52 @@ i `firma1@example.com` dostają `auction_ended`. Zaplanowaną aukcję (np. „BM
 `starts_at = now() - INTERVAL '1 hour'` i uruchamiając skrypt (`activated=1`). Cron na hoście bez usługi `cron` działa tak samo:
 `* * * * * cd /ścieżka/do/projektu && docker compose exec -T php php bin/close-auctions.php`.
 
-## Struktura projektu
+## Architektura
 
-- `public/` - front controller (`index.php`), widoki, CSS i JS.
-- `src/` - router, kontrolery i serwisy (namespace `App\…`).
-- `lang/` - teksty interfejsu PL i EN.
-- `docker/` - Dockerfile, konfiguracja Nginx i skrypty inicjalizacyjne bazy.
-- `.env` - lokalne wartości konfiguracyjne; plik nie powinien być commitowany.
-- `.env.example` - bezpieczny szablon konfiguracji.
+Modularny monolit we własnym MVC, bez frameworka. Każde żądanie przechodzi tę samą drogę:
+
+```mermaid
+flowchart LR
+    B[Przeglądarka] --> N[Nginx]
+    N --> I["public/index.php<br/>sesja, język, zależności, trasy"]
+    I --> R["Routing<br/>metoda + ścieżka, regex, 400/404"]
+    R --> C["Kontroler<br/>wejście, 401/403, CSRF"]
+    C --> S["Serwis<br/>reguły, transakcje"]
+    S --> P["Repozytorium<br/>SQL przez PDO"]
+    P --> D[(PostgreSQL)]
+    C --> V["Widok HTML<br/>layout + szablon"]
+    C --> J["JSON<br/>/api/*"]
+    S --> M["MailService<br/>SMTP, Mailpit"]
+    T["cron: bin/close-auctions.php"] --> S
+```
+
+Nginx wykonuje PHP wyłącznie przez `public/index.php`. Front controller uruchamia sesję, ustala język,
+składa zależności (serwisy korzystające z bazy są leniwymi fabrykami, więc strona bez bazy nie otwiera
+połączenia) i przekazuje żądanie do routera. Router dopasowuje metodę i ścieżkę z białej listy tras,
+waliduje parametr `{id}` i wywołuje akcję kontrolera. Kontroler jest cienki: sprawdza logowanie, rolę i token
+CSRF, woła serwis i wybiera widok albo odpowiedź JSON. Logika i transakcje są w serwisach, a cały SQL
+w repozytoriach. Wyjątki `HttpException` zamienia na strony błędów `ErrorController`, a każdy inny wyjątek
+kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
+
+| Warstwa | Katalog | Namespace | Odpowiedzialność |
+|---|---|---|---|
+| Front controller | `public/index.php` | – | sesja (HttpOnly, SameSite=Lax), składanie zależności, rejestracja tras, obsługa wyjątków |
+| Router | `src/Routing.php` | `App` | metoda HTTP + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
+| Żądanie | `src/Request.php` | `App` | niezmienny obiekt żądania: query, POST, pliki, nagłówki, ciasteczka, ciało JSON |
+| Kontrolery | `src/controllers/` | `App\Controller` | wejście, logowanie i rola (401/403), CSRF, wywołanie serwisu, widok lub JSON |
+| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `AuctionCloser`), poczta, upload, tłumaczenia |
+| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele |
+| Modele | `src/models/` | `App\Model` | encje, value objecty (`Money`) i enumy (`Role`, `AuctionStatus`), bez SQL |
+| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (422), `BidException`, `MailException` |
+| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`) |
+| Połączenie i konfiguracja | `src/Database.php`, `config.php` | `App` | jedno leniwe połączenie PDO; ustawienia ze zmiennych środowiskowych |
+| Widoki | `public/views/` | – | szablony `*.html.php` wstawiane do `layout.html.php`, wspólne części w `partials/` |
+| Style i skrypty | `public/css/`, `public/js/` | – | tokeny motywu w zmiennych CSS; moduły licytacji w `public/js/bidding/` |
+| Tłumaczenia | `lang/` | – | `pl.php`, `en.php` |
+| Skrypty CLI | `bin/` | – | `close-auctions.php` dla CRON |
+| Docker i baza | `docker/`, `docker-compose.yaml` | – | obrazy Nginx, PHP, PostgreSQL; `docker/db/01-schema.sql` i `02-demo-data.sql` |
+
+Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny szablon to `.env.example`.
 
 ## Zasady developmentu
 
