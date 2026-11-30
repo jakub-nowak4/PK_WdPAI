@@ -35,6 +35,8 @@ return [
     'theme.to_dark' => 'Switch to dark theme',
     'theme.to_light' => 'Switch to light theme',
     'theme.system' => 'System',
+    'theme.light' => 'Light',
+    'theme.dark' => 'Dark',
     'common.cancel' => 'Cancel',
     'common.close' => 'Close',
     'common.mock_notice' => 'MOCK-UP: sample data, not from the database.',

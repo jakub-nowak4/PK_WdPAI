@@ -66,6 +66,7 @@ $activeExact = $activeHref !== null && $pathOnly === strtok($activeHref, '?');
                 savedTheme = null;
             }
 
+            // Brak klucza (i wartość 'system') oznacza motyw systemowy.
             const hasSavedTheme = savedTheme === 'light' || savedTheme === 'dark';
             const systemPrefersDark = window.matchMedia(
                 '(prefers-color-scheme: dark)'
