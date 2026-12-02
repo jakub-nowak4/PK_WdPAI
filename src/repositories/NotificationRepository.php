@@ -86,6 +86,20 @@ final class NotificationRepository extends BaseRepository
         return $statement->rowCount();
     }
 
+    // Wywołuje BidService, gdy użytkownik znów prowadzi: jego nieprzeczytane 'outbid' dla tej aukcji są nieaktualne.
+    // Dotyka tylko 'outbid' tej pary użytkownik-aukcja (won i auction_ended oraz inne aukcje zostają), a ponowne
+    // wywołanie nic nie zmienia (read_at IS NULL). Zwraca liczbę oznaczonych wierszy.
+    public function markOutbidReadForAuction(int $userId, int $auctionId): int
+    {
+        $statement = $this->pdo->prepare(
+            "UPDATE notifications SET read_at = now()
+             WHERE user_id = :user_id AND auction_id = :auction_id AND type = 'outbid' AND read_at IS NULL"
+        );
+        $statement->execute(['user_id' => $userId, 'auction_id' => $auctionId]);
+
+        return $statement->rowCount();
+    }
+
     /**
      * @param array<string, mixed> $row
      */

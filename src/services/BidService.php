@@ -113,6 +113,11 @@ final class BidService
 
         $bid = $this->bids->create($auctionId, $bidder->getId(), $amount);
 
+        // Skoro składający znów prowadzi, jego wcześniejsze „Zostałeś przebity" dla tej aukcji jest nieaktualne.
+        // Oznaczamy je jako przeczytane, a nie usuwamy: historia powiadomień zostaje, znika tylko licznik
+        // nieprzeczytanych. Dzieje się to w tej samej transakcji, więc przy ROLLBACK oferty powiadomienie zostaje.
+        $this->notifications->markOutbidReadForAuction($bidder->getId(), $auctionId);
+
         // Anti-sniping liczy od końca zapisanego w bazie i czasu bazy, nie przeglądarki.
         $extended = $auction->getEndsAt() <= $now->modify('+' . self::EXTEND_WINDOW_SECONDS . ' seconds');
         $endsAt = $extended
