@@ -15,6 +15,7 @@ final class User
         private readonly Role $role,
         private readonly string $locale,
         private readonly \DateTimeImmutable $createdAt,
+        private readonly bool $blocked = false,
     ) {
     }
 
@@ -52,6 +53,12 @@ final class User
     public function getCreatedAt(): \DateTimeImmutable
     {
         return $this->createdAt;
+    }
+
+    // Konto zablokowane przez administratora (users.is_blocked): bez logowania i bez licytacji.
+    public function isBlocked(): bool
+    {
+        return $this->blocked;
     }
 
     public function hasRole(Role $role): bool

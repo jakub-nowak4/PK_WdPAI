@@ -55,6 +55,11 @@ $statusLabels = [
         </section>
     <?php endif; ?>
 
+    <nav class="tabs" aria-label="<?= $e($t('admin.tabs.nav', 'Sekcje panelu administratora')) ?>">
+        <a class="tabs__item tabs__item--active" href="/admin"><?= $e($t('admin.tab.companies', 'Firmy')) ?></a>
+        <a class="tabs__item" href="/admin/users"><?= $e($t('admin.tab.users', 'Użytkownicy')) ?></a>
+    </nav>
+
     <nav class="tabs" aria-label="<?= $e($t('admin.tabs_label', 'Filtr statusu firm')) ?>">
         <?php foreach ($tabs as $key => $label): ?>
             <a class="tabs__item<?= $key === $status ? ' tabs__item--active' : '' ?>" href="/admin?status=<?= $e($key) ?>"<?= $key === $status ? ' aria-current="page"' : '' ?>><?= $e($label) ?></a>
@@ -69,8 +74,12 @@ $statusLabels = [
 
         <?php if ($companies === []): ?>
             <div class="empty-state">
-                <p class="empty-state__title"><?= $e($t('admin.empty_title', 'Brak firm do zatwierdzenia')) ?></p>
-                <p class="empty-state__text"><?= $e($t('admin.empty_text', 'Nowe zgłoszenia pojawią się tutaj.')) ?></p>
+                <?php if ($status === 'all'): ?>
+                    <p class="empty-state__title"><?= $e($t('admin.empty_title', 'Brak firm do zatwierdzenia')) ?></p>
+                    <p class="empty-state__text"><?= $e($t('admin.empty_text', 'Nowe zgłoszenia pojawią się tutaj.')) ?></p>
+                <?php else: ?>
+                    <p class="empty-state__title"><?= $e($t('admin.empty.' . $status, 'Brak firm w tej kategorii.')) ?></p>
+                <?php endif; ?>
             </div>
         <?php else: ?>
             <table class="data-table">

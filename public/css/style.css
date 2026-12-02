@@ -993,6 +993,8 @@ button {
 }
 
 .auction-card__title a {
+    display: inline-block;
+    padding-block: var(--space-xs);
     color: var(--color-text);
     text-decoration: none;
 }
@@ -1166,6 +1168,9 @@ button {
 }
 
 .site-footer__links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
     color: var(--color-text-muted);
 }
 
@@ -1273,7 +1278,7 @@ button {
 /* ---------- Szczegóły aukcji (ekran 03): układ, okruszki, nagłówek ---------- */
 .breadcrumbs__list {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-sm);
     padding: 0;
@@ -1283,7 +1288,7 @@ button {
     list-style: none;
 }
 
-/* Bez zawijania listy: separator zawsze stoi w tej samej linii co swój element (T-047). */
+/* Człony nie łamią się wewnętrznie; lista może zawinąć się między członami (T-047, T-087). */
 .breadcrumbs__list li {
     display: flex;
     flex: none;
@@ -1297,15 +1302,17 @@ button {
     display: block;
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     line-height: var(--touch-target);
     text-overflow: ellipsis;
 }
 
-.breadcrumbs__list li + li::before {
+/* Separator na końcu poprzedniego członu (T-087): po zawinięciu nowa linia nie zaczyna się od "›". */
+.breadcrumbs__list li:not(:last-child)::after {
     content: "›";
     flex: none;
-    margin-right: var(--space-sm);
+    margin-left: var(--space-sm);
     color: var(--color-text-subtle);
 }
 
@@ -3533,8 +3540,9 @@ textarea.form-field__control {
 
 .stat-tile__value {
     color: var(--color-primary);
-    font-size: clamp(1.125rem, 5.5vw, 1.375rem);
-    white-space: nowrap;
+    font-size: clamp(1rem, 5vw, 1.375rem);
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
     font-weight: 800;
     line-height: 1.1;
@@ -4289,4 +4297,79 @@ textarea.form-field__control {
     background: var(--color-surface-muted);
     color: var(--color-text-muted);
     font-weight: 600;
+}
+
+/* ---------- Panel administratora: zakładka „Użytkownicy" (T-097) ---------- */
+/* Komórki tworzone w users.js nie mają data-label: bez tego pusty ::before zajmowałby miejsce w karcie. */
+[data-users-table] td:not([data-label])::before {
+    display: none;
+}
+
+[data-users-table] td:not([data-label]) {
+    justify-content: flex-start;
+}
+
+[data-users-table] td.data-table__mono {
+    font-size: 0.8125rem;
+}
+
+/* Przyciski ikonowe leżą w <span> wewnątrz td.data-table__actions. */
+[data-users-table] .data-table__actions > span {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+[data-users-table] .data-table__actions > span > .button + .button {
+    margin-left: 0;
+}
+
+[data-users-table] .button--small {
+    min-width: var(--touch-target);
+    padding: 0;
+}
+
+[data-users-table] .button--small:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+[data-users-table] .button--danger-outline:focus-visible {
+    outline-color: var(--color-danger);
+}
+
+[data-users-table] .button--small:disabled {
+    opacity: 0.7;
+}
+
+[data-users-table] .button--small svg {
+    flex: none;
+}
+
+/* Okno potwierdzenia usunięcia: przyciski w jednym rzędzie także na telefonie. */
+[data-users-dialog] .dialog__footer {
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+[data-users-dialog] .dialog__footer .button {
+    flex: 1 1 0;
+    width: auto;
+}
+
+@media (min-width: 30rem) {
+    [data-users-dialog] .dialog__footer .button {
+        flex: 0 0 auto;
+        min-width: 7rem;
+    }
+}
+
+[data-users-root] > .alert {
+    margin-bottom: var(--space-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-users-table] .button--small {
+        transition: none;
+    }
 }

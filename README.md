@@ -1,20 +1,59 @@
-# PK_WdPAI
+# MotoBid
 
-Lokalne środowisko developmentowe aplikacji PHP uruchamiane z użyciem Docker Compose.
+Platforma aukcji samochodów sprowadzanych z zagranicy, z ceną i czasem do końca aktualizowanymi na żywo.
+Projekt indywidualny z przedmiotu Projektowanie Aplikacji Internetowych (Politechnika Krakowska):
+PHP 8.3 bez frameworka, własny MVC, PostgreSQL, Docker Compose.
+
+## Problem
+
+Kupujący auta sprowadzane z zagranicy muszą dziś śledzić oferty na wielu stronach i licytować bez pewności,
+że widzą aktualną cenę. MotoBid zbiera aukcje zweryfikowanych firm w jednym miejscu i pokazuje cenę oraz czas
+do końca na żywo, a serwer pilnuje uczciwości licytacji: koniec aukcji liczy czas serwera, oferta jest
+zapisywana w transakcji z blokadą wiersza, a oferta w ostatnich 30 sekundach przedłuża aukcję.
+
+W serwisie są trzy role zapisane w bazie:
+
+- **kupujący** (`BUYER`): przegląda aukcje, licytuje, widzi swoje oferty, powiadomienia i wygrane;
+- **firma** (`DEALER`): wystawia auta i zarządza swoimi aukcjami; konto działa dopiero po zatwierdzeniu
+  przez administratora;
+- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm.
+
+Gość może przeglądać aukcje, ale żeby licytować, musi się zalogować.
 
 ## Funkcje
 
-| Obszar | Co robi |
-|---|---|
-| Strona startowa | Krótki opis funkcji |
+Stan na gałęzi `main`.
+
+| Obszar | Co robi | Stan |
+|---|---|---|
+| Lista aukcji | `/` i `/auctions`: aukcje aktywne i zaplanowane z bazy, wyszukiwanie po frazie, filtr marki i ceny maksymalnej, sortowanie, 12 aukcji na stronę; filtry w adresie (`/auctions?brand=bmw&sort=ending`) | działa |
+| Szczegóły aukcji | zdjęcia, dane auta, aktualna cena, minimalna kolejna oferta, historia ofert, odliczanie do końca | działa |
+| Konta | rejestracja kupującego, rejestracja firmy (konto i firma w jednej transakcji), logowanie, wylogowanie (`POST` z tokenem CSRF), e-mail powitalny | działa |
+| Licytacja na żywo | Fetch API: odpytywanie stanu aukcji co 3 s i składanie oferty bez przeładowania strony; oferta w transakcji z `SELECT ... FOR UPDATE`, czas serwera, przedłużenie o 30 s przy ofercie w końcówce | działa |
+| Przebicie | powiadomienie w serwisie (w transakcji oferty) i e-mail do przebitego | działa |
+| Moje oferty | oferty kupującego z filtrem statusu: prowadzisz, przebity, wygrana, przegrana | działa |
+| Aukcja wygrana | ekran wyniku tylko dla zwycięzcy aukcji zamkniętej przez CRON | działa |
+| Powiadomienia | 50 najnowszych powiadomień, oznaczanie wszystkich jako przeczytane | działa |
+| Panel firmy | lista aukcji firmy, dodanie aukcji z 1–8 zdjęciami (rozmiar, rzeczywisty MIME, rozszerzenie, losowa nazwa, w bazie tylko ścieżka), usunięcie aukcji bez ofert (z ofertami: 403) | działa |
+| Panel administratora | lista firm według statusu, zatwierdzanie i odrzucanie (decyzja w transakcji, ponowna decyzja: 409) | działa |
+| CRON | co minutę zamyka aukcje po czasie, ustala zwycięzcę, tworzy powiadomienia i wysyła e-mail „Wygrałeś” (opis niżej) | działa |
+| Język | przełącznik PL/EN, teksty i komunikaty walidacji z `lang/pl.php` i `lang/en.php` | działa |
+| Motyw | przełącznik jasny/ciemny (`data-theme` na `<html>`, zapis w `localStorage`, skrypt w `<head>` bez migania) | działa; opcja „systemowy” w toku (T-091) |
+| Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
+| Zarządzanie kontami | administrator blokuje i usuwa konta przez Fetch API (`/admin/users`, `PATCH`/`DELETE /api/users/{id}`) | w toku (T-093–T-097) |
+| Bezpieczeństwo | limit nieudanych prób logowania (T-098), HTTPS lokalnie (T-099), tabela Security Bingo (T-053) | w toku |
+| Jakość i wdrożenie | testy jednostkowe (PHPUnit), raport WCAG, zrzuty ekranu, wdrożenie na serwer | w toku |
 
 ## Tech stack
 
 | Warstwa | Technologie |
 |---|---|
-| Backend | PHP 8.3 |
+| Backend | PHP 8.3 (PHP-FPM), własny MVC, Composer (autoload PSR-4) |
+| Frontend | HTML, CSS (zmienne CSS, Flexbox/Grid, mobile first), JavaScript bez frameworka (moduły, Fetch API) |
 | Serwer HTTP | Nginx |
-| Baza danych | PostgreSQL 18 |
+| Baza danych | PostgreSQL 18 (PDO, zapytania parametryzowane) |
+| Poczta | własny klient SMTP (`App\Service\MailService`), lokalnie Mailpit |
+| Zadania cykliczne | usługa `cron` (BusyBox `crond`) |
 | Konteneryzacja | Docker Compose |
 
 ## Szybki start
@@ -27,7 +66,14 @@ docker compose up --build -d
 docker compose exec php composer install
 ```
 
-Aplikacja: http://localhost:8080
+Adresy usług (porty domyślne z `.env.example`):
+
+| Usługa | Adres |
+|---|---|
+| Aplikacja (`server`) | http://localhost:8080 (`APP_PORT`) |
+| Mailpit, podgląd poczty | http://localhost:8025 (`MAILPIT_PORT`) |
+| pgAdmin | http://localhost:5050 (`PGADMIN_PORT`) |
+| PostgreSQL z hosta | `localhost:5433` (`POSTGRES_PORT`); w sieci Dockera `db:5432` |
 
 Katalog `vendor/` nie jest w repozytorium, więc na czystym klonie `composer install` jest
 potrzebny do wygenerowania autoloadera.
@@ -60,9 +106,6 @@ Hasła są zapisane w bazie wyłącznie jako hashe bcrypt. Dane demo zawierają 
 5 aktywnych (w tym jedna bez ofert), 3 zakończone (ze zwycięzcą, z przedłużeniem anty-snipingiem
 i bez ofert) oraz przykładowe powiadomienia. Czasy są liczone względem momentu importu, więc aukcje
 aktywne kończą się po kilku dniach od pierwszego startu bazy.
-
-Logowanie nie jest jeszcze zaimplementowane: ekrany są na razie makietami z danymi demo
-w kodzie, a konta powyżej istnieją tylko w bazie.
 
 ## CRON: zamykanie aukcji
 
@@ -119,14 +162,266 @@ i `firma1@example.com` dostają `auction_ended`. Zaplanowaną aukcję (np. „BM
 `starts_at = now() - INTERVAL '1 hour'` i uruchamiając skrypt (`activated=1`). Cron na hoście bez usługi `cron` działa tak samo:
 `* * * * * cd /ścieżka/do/projektu && docker compose exec -T php php bin/close-auctions.php`.
 
-## Struktura projektu
+## Architektura
 
-- `public/` - front controller (`index.php`), widoki, CSS i JS.
-- `src/` - router, kontrolery i serwisy (namespace `App\…`).
-- `lang/` - teksty interfejsu PL i EN.
-- `docker/` - Dockerfile, konfiguracja Nginx i skrypty inicjalizacyjne bazy.
-- `.env` - lokalne wartości konfiguracyjne; plik nie powinien być commitowany.
-- `.env.example` - bezpieczny szablon konfiguracji.
+Modularny monolit we własnym MVC, bez frameworka. Każde żądanie przechodzi tę samą drogę:
+
+```mermaid
+flowchart LR
+    B[Przeglądarka] --> N[Nginx]
+    N --> I["public/index.php<br/>sesja, język, zależności, trasy"]
+    I --> R["Routing<br/>metoda + ścieżka, regex, 400/404"]
+    R --> C["Kontroler<br/>wejście, 401/403, CSRF"]
+    C --> S["Serwis<br/>reguły, transakcje"]
+    S --> P["Repozytorium<br/>SQL przez PDO"]
+    P --> D[(PostgreSQL)]
+    C --> V["Widok HTML<br/>layout + szablon"]
+    C --> J["JSON<br/>/api/*"]
+    S --> M["MailService<br/>SMTP, Mailpit"]
+    T["cron: bin/close-auctions.php"] --> S
+```
+
+Nginx wykonuje PHP wyłącznie przez `public/index.php`. Front controller uruchamia sesję, ustala język,
+składa zależności (serwisy korzystające z bazy są leniwymi fabrykami, więc strona bez bazy nie otwiera
+połączenia) i przekazuje żądanie do routera. Router dopasowuje metodę i ścieżkę z białej listy tras,
+waliduje parametr `{id}` i wywołuje akcję kontrolera. Kontroler jest cienki: sprawdza logowanie, rolę i token
+CSRF, woła serwis i wybiera widok albo odpowiedź JSON. Logika i transakcje są w serwisach, a cały SQL
+w repozytoriach. Wyjątki `HttpException` zamienia na strony błędów `ErrorController`, a każdy inny wyjątek
+kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
+
+| Warstwa | Katalog | Namespace | Odpowiedzialność |
+|---|---|---|---|
+| Front controller | `public/index.php` | – | sesja (HttpOnly, SameSite=Lax), składanie zależności, rejestracja tras, obsługa wyjątków |
+| Router | `src/Routing.php` | `App` | metoda HTTP + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
+| Żądanie | `src/Request.php` | `App` | niezmienny obiekt żądania: query, POST, pliki, nagłówki, ciasteczka, ciało JSON |
+| Kontrolery | `src/controllers/` | `App\Controller` | wejście, logowanie i rola (401/403), CSRF, wywołanie serwisu, widok lub JSON |
+| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `AuctionCloser`), poczta, upload, tłumaczenia |
+| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele |
+| Modele | `src/models/` | `App\Model` | encje, value objecty (`Money`) i enumy (`Role`, `AuctionStatus`), bez SQL |
+| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (422), `BidException`, `MailException` |
+| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`) |
+| Połączenie i konfiguracja | `src/Database.php`, `config.php` | `App` | jedno leniwe połączenie PDO; ustawienia ze zmiennych środowiskowych |
+| Widoki | `public/views/` | – | szablony `*.html.php` wstawiane do `layout.html.php`, wspólne części w `partials/` |
+| Style i skrypty | `public/css/`, `public/js/` | – | tokeny motywu w zmiennych CSS; moduły licytacji w `public/js/bidding/` |
+| Tłumaczenia | `lang/` | – | `pl.php`, `en.php` |
+| Skrypty CLI | `bin/` | – | `close-auctions.php` dla CRON |
+| Docker i baza | `docker/`, `docker-compose.yaml` | – | obrazy Nginx, PHP, PostgreSQL; `docker/db/01-schema.sql` i `02-demo-data.sql` |
+
+Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny szablon to `.env.example`.
+
+## Routing i API
+
+Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `$routing->post(...)`); nazwy kontrolera
+nigdy nie bierzemy z adresu. Router obsługuje `GET` i `POST` i dopasowuje ścieżkę w dwóch krokach:
+najpierw kształt (każdy `{parametr}` to jeden segment, wyrażenie regularne budowane z wzorca trasy),
+potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$` i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL).
+Trasy statyczne są rejestrowane przed trasami z parametrem. Każdy `POST` wymaga tokenu CSRF
+(pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API), a po sukcesie przekierowuje
+kodem 303 (Post/Redirect/Get).
+
+### Kody błędów
+
+| Kod | Kiedy | Przykład |
+|---|---|---|
+| 400 | zły format parametru ścieżki lub query, niepoprawny UTF-8 albo JSON, nieobsługiwany język | `/auctions/abc`, `/auctions/0`, `/auctions/007`, `/auctions?sort=cheap` |
+| 401 | brak zalogowania; w HTML przekierowanie 303 na `/login`, w API JSON `login_required`; nieudane logowanie to formularz z kodem 401 | `/my-bids` jako gość, `POST /api/auctions/1/bids` bez sesji |
+| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
+| 404 | nieznany adres, zła metoda dla istniejącej ścieżki albo nieistniejący zasób | `/aukcje`, `/auctions/5/foo`, `GET /logout`, `/auctions/999999` |
+| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail | drugie zatwierdzenie tej samej firmy |
+| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia | oferta poniżej minimalnej |
+| 500 | nieoczekiwany wyjątek; szczegóły tylko w logu | – |
+
+### Lista aukcji: parametry query
+
+Filtry żyją w adresie, więc wynik można zapisać i udostępnić, np. `/auctions?brand=bmw&sort=ending`
+albo `/auctions?q=bmw+530d&brand=bmw&priceMax=80000&sort=ending&page=2`.
+
+| Parametr | Format | Domyślnie | Znaczenie |
+|---|---|---|---|
+| `q` | tekst do 100 znaków | brak filtra | fraza w tytule lub marce, każde słowo musi pasować |
+| `brand` | `^[a-z0-9-]{1,40}$` | brak filtra | marka ze słownika `brands` (np. `bmw`, `mercedes-benz`) |
+| `priceMax` | liczba całkowita 1…100000000 (zł) | brak filtra | aktualna cena nie wyższa niż podana |
+| `sort` | `ending`, `newest`, `price_asc`, `price_desc` | `ending` | kolejność: najbliższy koniec, najnowsze, cena rosnąco, cena malejąco |
+| `page` | liczba całkowita 1…1000 | `1` | strona (12 aukcji) |
+
+Zły format parametru daje 400, pusty parametr oznacza brak filtra, a brak wyników to 200 z pustą listą.
+
+### Trasy HTML
+
+| Metoda | Ścieżka | Kontroler::akcja | Dostęp | Kody |
+|---|---|---|---|---|
+| GET | `/` | `DefaultController::index` | publiczny | 200 |
+| GET | `/auctions` | `AuctionController::index` | publiczny | 200, 400 |
+| GET | `/auctions/{id}` | `AuctionController::show` | publiczny | 200, 400, 404 |
+| GET | `/auctions/{id}/won` | `AuctionController::won` | zwycięzca aukcji | 200, 303, 400, 403, 404 |
+| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422 |
+| POST | `/logout` | `SecurityController::logout` | zalogowany | 303, 403 |
+| GET, POST | `/register` | `SecurityController::register` | gość | 200, 303, 403, 409, 422 |
+| GET, POST | `/register/company` | `SecurityController::registerCompany` | gość | 200, 303, 403, 409, 422 |
+| GET | `/account/pending` | `AccountController::pending` | firma | 200, 303, 403 |
+| GET | `/my-bids?status=` | `AccountController::myBids` | kupujący | 200, 303, 400, 403 |
+| GET | `/notifications` | `AccountController::notifications` | zalogowany | 200, 303 |
+| POST | `/notifications/read` | `AccountController::readNotifications` | zalogowany | 303, 403 |
+| GET | `/company` | `CompanyController::index` | firma zatwierdzona | 200, 303, 403 |
+| GET | `/company/auctions/new` | `CompanyController::create` | firma zatwierdzona | 200, 303, 403 |
+| POST | `/company/auctions` | `CompanyController::store` | firma zatwierdzona | 303, 403, 422 |
+| GET | `/company/auctions/{id}/delete` | `CompanyController::confirmDelete` | firma-właściciel | 200, 303, 400, 403, 404 |
+| POST | `/company/auctions/{id}/delete` | `CompanyController::delete` | firma-właściciel | 303, 400, 403, 404 |
+| GET | `/admin?status=` | `AdminController::index` | administrator | 200, 303, 400, 403 |
+| POST | `/admin/companies/{id}/approve` | `AdminController::approve` | administrator | 303, 400, 403, 404, 409 |
+| POST | `/admin/companies/{id}/reject` | `AdminController::reject` | administrator | 303, 400, 403, 404, 409 |
+| POST | `/language` | `LanguageController::change` | publiczny | 303, 400, 403 |
+| dowolna | nieznany adres | `ErrorController::handle` | publiczny | 404 |
+
+Kod 303 na trasach chronionych to przekierowanie gościa na `/login`; na trasach `POST` to przekierowanie po sukcesie.
+
+### Endpointy JSON (Fetch API)
+
+| Metoda | Ścieżka | Kontroler::akcja | Dostęp | Kody |
+|---|---|---|---|---|
+| GET | `/api/auctions/{id}/state` | `BidApiController::state` | publiczny | 200, 400, 404 |
+| POST | `/api/auctions/{id}/bids` | `BidApiController::placeBid` | kupujący | 201, 400, 401, 403, 404, 409, 422 |
+
+`GET /api/auctions/{id}/state` zwraca stan aukcji odpytywany co 3 s (cena, liczba ofert, czas do końca
+liczony przez serwer, ostatnie oferty i stan oglądającego; przykład skrócony):
+
+```json
+{
+  "auction": { "id": 42, "status": "active", "currentPrice": 4550000, "currentPriceFormatted": "45 500 zł",
+               "minNextBid": 4600000, "bidCount": 7, "endsAt": "2026-11-20T18:00:30+01:00",
+               "secondsLeft": 754, "extended": true },
+  "serverTime": "2026-11-20T17:47:56+01:00",
+  "recentBids": [ { "amount": 4550000, "bidder": "Licytujący 3", "isYou": false } ],
+  "viewer": { "loggedIn": true, "role": "BUYER", "status": "outbid", "canBid": true }
+}
+```
+
+`POST /api/auctions/{id}/bids` przyjmuje `{"amount": 4600000}` (kwota w groszach) z nagłówkiem `X-CSRF-Token`
+i odpowiada 201 z ofertą, komunikatem i nowym stanem (nagłówek `Location: /api/auctions/{id}/state`).
+Błąd ma zawsze ten sam kształt; przy 409 i 422 dochodzi aktualny `state`, żeby JS od razu odświeżył cenę.
+Przykład 422 (skrócony):
+
+```json
+{ "error": { "code": "bid_too_low", "message": "Oferta jest za niska. Minimalna oferta: 46 000 zł.",
+             "field": "amount", "details": { "minNextBid": 4600000 } },
+  "state": { "auction": { "currentPrice": 4550000 } } }
+```
+
+Kody błędów oferty: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 403 `csrf_invalid` /
+`forbidden_role` / `own_auction`, 404 `auction_not_found`, 409 `auction_not_active` / `already_leading`,
+422 `amount_invalid` / `bid_too_low`. Nieznana ścieżka `/api/*` daje 404 `not_found` w JSON.
+
+## Model danych (ERD)
+
+Diagram odpowiada schematowi z `docker/db/01-schema.sql`. Kwoty są w groszach (`BIGINT`), czasy jako `TIMESTAMPTZ`,
+statusy jako `VARCHAR` z `CHECK`. Opis relacji zawiera akcję `ON DELETE` klucza obcego.
+
+```mermaid
+erDiagram
+    users ||--o| companies : "konto firmy 1:1, CASCADE"
+    users |o--o{ companies : "rozpatruje, reviewed_by SET NULL"
+    brands ||--o{ auctions : "marka, RESTRICT"
+    companies ||--o{ auctions : "wystawia, RESTRICT"
+    auctions ||--o{ auction_images : "zdjęcia, CASCADE"
+    auctions ||--o{ bids : "oferty, RESTRICT"
+    users ||--o{ bids : "składa, RESTRICT"
+    auctions |o--o| bids : "zwycięska oferta, RESTRICT"
+    users ||--o{ notifications : "dostaje, CASCADE"
+    auctions ||--o{ notifications : "dotyczy, CASCADE"
+
+    users {
+        integer id PK "IDENTITY"
+        varchar email UK "NOT NULL, max 254, UNIQUE LOWER(email)"
+        varchar password_hash "NOT NULL, bcrypt"
+        varchar name "NOT NULL, 2-60"
+        varchar role "NOT NULL, BUYER DEALER ADMIN"
+        char locale "NOT NULL, pl en"
+        timestamptz created_at "NOT NULL"
+    }
+
+    companies {
+        integer id PK "IDENTITY"
+        integer user_id FK, UK "NOT NULL, users.id"
+        varchar name "NOT NULL, 2-120"
+        varchar city "NOT NULL, 2-80"
+        varchar phone "NULL"
+        varchar status "NOT NULL, pending approved rejected"
+        integer reviewed_by FK "NULL, users.id (ADMIN)"
+        timestamptz reviewed_at "NULL gdy pending"
+        timestamptz created_at "NOT NULL"
+    }
+
+    brands {
+        smallint id PK "IDENTITY"
+        varchar name UK "NOT NULL"
+        varchar slug UK "NOT NULL, a-z 0-9 -"
+    }
+
+    auctions {
+        integer id PK "IDENTITY"
+        integer company_id FK "NOT NULL, companies.id"
+        smallint brand_id FK "NOT NULL, brands.id"
+        varchar title "NOT NULL, 5-120"
+        varchar model "NOT NULL, 1-60"
+        smallint year "NOT NULL, 1950-2100"
+        integer mileage_km "NOT NULL, 0-2000000"
+        varchar fuel "NOT NULL, CHECK lista"
+        varchar transmission "NOT NULL, manual automatic"
+        char origin_country "NOT NULL, kod kraju z listy"
+        char vin "NULL, 17 znaków"
+        text description "NOT NULL, max 5000"
+        bigint starting_price "NOT NULL, grosze"
+        bigint min_increment "NOT NULL, grosze, 5 wartości"
+        timestamptz starts_at "NOT NULL"
+        timestamptz ends_at "NOT NULL, przesuwa anti-sniping"
+        timestamptz original_ends_at "NOT NULL, koniec planowany"
+        varchar status "NOT NULL, scheduled active ended"
+        integer winning_bid_id FK "NULL, bids.id tej aukcji"
+        timestamptz closed_at "NULL, ustawia CRON"
+        timestamptz created_at "NOT NULL"
+    }
+
+    auction_images {
+        integer id PK "IDENTITY"
+        integer auction_id FK "NOT NULL, auctions.id"
+        varchar path UK "NOT NULL, tylko ścieżka"
+        smallint position "NOT NULL, 1-8, UNIQUE z auction_id"
+        timestamptz created_at "NOT NULL"
+    }
+
+    bids {
+        integer id PK "IDENTITY"
+        integer auction_id FK "NOT NULL, auctions.id"
+        integer user_id FK "NOT NULL, users.id"
+        bigint amount "NOT NULL, grosze, UNIQUE z auction_id"
+        timestamptz created_at "NOT NULL, clock_timestamp()"
+    }
+
+    notifications {
+        integer id PK "IDENTITY"
+        integer user_id FK "NOT NULL, users.id"
+        integer auction_id FK "NOT NULL, auctions.id"
+        varchar type "NOT NULL, outbid won auction_ended"
+        timestamptz created_at "NOT NULL"
+        timestamptz read_at "NULL = nieprzeczytane"
+    }
+```
+
+| Relacja | Krotność | Klucz obcy | `ON DELETE` i uzasadnienie |
+|---|---|---|---|
+| `users` – `companies` | 1:1 (konto 0..1, firma dokładnie 1) | `companies.user_id` `UNIQUE` | CASCADE: profil firmy jest częścią konta |
+| `users` (admin) – `companies` | 1:N, opcjonalna | `companies.reviewed_by` | SET NULL: usunięcie administratora nie blokuje firm |
+| `companies` – `auctions` | 1:N | `auctions.company_id` | RESTRICT: firmy z aukcjami nie usuwamy |
+| `brands` – `auctions` | 1:N | `auctions.brand_id` | RESTRICT: nie usuwamy marki używanej w aukcjach |
+| `auctions` – `auction_images` | 1:N (do 8 zdjęć) | `auction_images.auction_id` | CASCADE: zdjęcie nie istnieje bez aukcji (pliki kasuje aplikacja po `COMMIT`) |
+| `users` – `auctions` przez `bids` | N:M | `bids.user_id`, `bids.auction_id` | RESTRICT: aukcji z ofertami nie wolno usunąć (reguła biznesowa, 403 w aplikacji) |
+| `auctions` – `bids` (zwycięzca) | 1:1 opcjonalna | złożony `(winning_bid_id, id)` → `bids(id, auction_id)` | RESTRICT: zwycięska oferta musi należeć do tej samej aukcji |
+| `users` – `notifications` | 1:N | `notifications.user_id` | CASCADE: powiadomienia są częścią konta |
+| `auctions` – `notifications` | 1:N | `notifications.auction_id` | CASCADE: powiadomienie o usuniętej aukcji nie ma sensu |
+
+Aktualnej ceny nie przechowujemy: widok `auction_summary` liczy ją z najwyższej oferty (albo ceny wywoławczej)
+razem z liczbą ofert, prowadzącym, minimalną kolejną ofertą i okładką. Z widoku korzystają lista, szczegóły
+aukcji i panel firmy.
 
 ## Zasady developmentu
 

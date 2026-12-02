@@ -104,7 +104,7 @@ abstract class AppController
     /*
     Zalogowany użytkownik dla layoutu albo null (gość). Sesja daje tylko id; nazwę, status
     firmy i licznik powiadomień czyta CurrentUserProvider z bazy. Konto usunięte z bazy
-    kończy sesję (czyścimy userId i role), więc nie zostaje "duch" bez danych.
+    albo zablokowane kończy sesję (czyścimy userId i role), więc nie zostaje "duch" bez danych.
     @return array{id: int, name: string, initials: string, role: string, unreadCount: int, approved: bool}|null
     */
     private function loadCurrentUser(): ?array
@@ -256,6 +256,11 @@ abstract class AppController
     */
     protected function verifyCsrf(Request $request): void
     {
+        // Bez sesji (POST bez ciasteczka sesji) nie ma tokenu do porównania: to zwykły 403.
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            throw HttpException::csrfInvalid();
+        }
+
         $sent = $request->post('csrfToken');
 
         if (!is_string($sent)) {
@@ -265,6 +270,40 @@ abstract class AppController
         if ($sent === null || $sent === '' || !hash_equals($this->csrfToken(), $sent)) {
             throw HttpException::csrfInvalid();
         }
+    }
+
+    /*
+    Odpowiedź JSON dla endpointów /api/* (docs/api.md, 1.2). Bez exit: akcja może jeszcze
+    pracować po odpowiedzi (np. e-mail po fastcgi_finish_request()).
+    PHP-FPM przekazuje Nginxowi sam kod 422 bez frazy (statusText w fetch jest pusty),
+    więc linię statusu podajemy jawnie; inne używane kody mają frazę z Nginxa.
+
+    @param array<string, mixed> $payload
+    @param array<string, string> $headers dodatkowe nagłówki, np. Location przy 201
+    */
+    protected function json(int $status, array $payload, array $headers = []): void
+    {
+        http_response_code($status);
+
+        if ($status === 422) {
+            header('HTTP/1.1 422 Unprocessable Content', true, 422);
+        }
+
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+
+        foreach ($headers as $name => $value) {
+            header($name . ': ' . $value);
+        }
+
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    // 204 bez ciała i bez Content-Type (np. po DELETE /api/users/{id}); też bez exit.
+    protected function noContent(): void
+    {
+        http_response_code(204);
+        header('Cache-Control: no-store');
     }
 
     /*

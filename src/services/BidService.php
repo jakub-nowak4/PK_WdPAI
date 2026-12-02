@@ -44,13 +44,18 @@ final class BidService
     /**
      * $rawAmount to surowa wartość z żądania (kwota w groszach); serwis sprawdza ją przed utworzeniem Money.
      *
-     * @throws BidException 403 forbidden_role / own_auction, 404 auction_not_found, 409 auction_not_active /
+     * @throws BidException 403 forbidden_role / account_blocked / own_auction, 404 auction_not_found, 409 auction_not_active /
      *                      already_leading, 422 amount_invalid / bid_too_low
      */
     public function placeBid(int $auctionId, User $bidder, mixed $rawAmount): BidResult
     {
         if (!$bidder->hasRole(Role::Buyer)) {
             throw $this->error(403, 'forbidden_role', 'bid.error.forbidden_role');
+        }
+
+        // Blokada konta przez administratora (docs/api.md 3.2, krok 5a): przed walidacją kwoty i przed BEGIN.
+        if ($bidder->isBlocked()) {
+            throw $this->error(403, 'account_blocked', 'bid.error.account_blocked');
         }
 
         if (!is_int($rawAmount) || $rawAmount <= 0 || $rawAmount > Money::MAX_GROSZE) {
@@ -107,6 +112,11 @@ final class BidService
         $this->assertAmountEnough($auction, $leading, $amount);
 
         $bid = $this->bids->create($auctionId, $bidder->getId(), $amount);
+
+        // Skoro składający znów prowadzi, jego wcześniejsze „Zostałeś przebity" dla tej aukcji jest nieaktualne.
+        // Oznaczamy je jako przeczytane, a nie usuwamy: historia powiadomień zostaje, znika tylko licznik
+        // nieprzeczytanych. Dzieje się to w tej samej transakcji, więc przy ROLLBACK oferty powiadomienie zostaje.
+        $this->notifications->markOutbidReadForAuction($bidder->getId(), $auctionId);
 
         // Anti-sniping liczy od końca zapisanego w bazie i czasu bazy, nie przeglądarki.
         $extended = $auction->getEndsAt() <= $now->modify('+' . self::EXTEND_WINDOW_SECONDS . ' seconds');

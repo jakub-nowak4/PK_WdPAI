@@ -20,6 +20,10 @@ INSERT INTO users (email, password_hash, name, role, locale, created_at) VALUES
     ('kupujacy2@example.com', '$2y$10$ugbID2PCMG36UJFyU7iV3O2QCdnd1XlgZ0J4r86EfriLG/4BjNTTe', 'Piotr Demonstracyjny', 'BUYER',  'pl', now() - INTERVAL '28 days'),
     ('kupujacy3@example.com', '$2y$10$ugbID2PCMG36UJFyU7iV3O2QCdnd1XlgZ0J4r86EfriLG/4BjNTTe', 'Eve Sample',           'BUYER',  'en', now() - INTERVAL '20 days');
 
+-- Zablokowane konto kupujacego (is_blocked): bez ofert i aukcji; haslo jak u pozostalych kupujacych.
+INSERT INTO users (email, password_hash, name, role, locale, is_blocked, created_at) VALUES
+    ('zablokowany.kupujacy@example.com', '$2y$10$ugbID2PCMG36UJFyU7iV3O2QCdnd1XlgZ0J4r86EfriLG/4BjNTTe', 'Marek Zablokowany', 'BUYER', 'pl', true, now() - INTERVAL '10 days');
+
 -- 2. Firmy: zatwierdzona (moze dodawac aukcje) i oczekujaca (ekran "konto czeka na zatwierdzenie")
 INSERT INTO companies (user_id, name, city, phone, status, reviewed_by, reviewed_at, created_at)
 SELECT u.id, 'Auto Import Kraków', 'Kraków', '+48 12 345 67 89', 'approved',
