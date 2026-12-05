@@ -4,6 +4,8 @@ import { createCountdown } from './countdown.js';
 import { renderHistory } from './history.js';
 import { money, serverDate } from './format.js';
 
+const ANTI_SNIPING_HINT_SECONDS = 300;
+
 export function createPanel(root, i18n, { onNeedSync }) {
     const isBuyer = root.dataset.viewerState === 'buyer';
     const history = one('[data-bid-history]');
@@ -22,6 +24,8 @@ export function createPanel(root, i18n, { onNeedSync }) {
         const ending = view.status === 'active' && seconds > 0 && seconds <= 30;
         root.classList.toggle('bid-panel--ending', ending);
         bar?.classList.toggle('bid-bar--ending', ending);
+        // Regule anty-sniping pokazujemy dopiero w ostatnich 5 minutach, wczesniej jest tylko szumem.
+        setHidden(one('[data-anti-sniping-rule]', root), !(view.status === 'active' && seconds > 0 && seconds <= ANTI_SNIPING_HINT_SECONDS));
     };
     const countdown = createCountdown(all('[data-countdown]'), i18n, onNeedSync, setEnding);
     countdown.sync(root.dataset.endsAt, root.dataset.serverTime);
@@ -106,6 +110,8 @@ export function createPanel(root, i18n, { onNeedSync }) {
             view.price = auction.currentPrice;
             view.minIncrement = auction.minIncrement;
             view.minNextBid = auction.minNextBid;
+            root.dataset.priceGrosze = String(auction.currentPrice);
+            root.dataset.minNextBidGrosze = String(auction.minNextBid);
 
             setText(all('[data-current-price]'), auction.currentPriceFormatted);
             setText(all('[data-min-next-bid]'), auction.minNextBidFormatted);

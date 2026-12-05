@@ -31,6 +31,7 @@ if ($isMock) {
             'price' => $summary->getCurrentPrice()->format(),
             'brand' => $summary->getBrandName(),
             'href' => $item->getLink(),
+            'ended' => $summary->getAuction()->getStatus() === \App\Model\AuctionStatus::Ended,
         ];
     }
     $unread = (int) ($currentUser['unreadCount'] ?? 0);
@@ -74,6 +75,10 @@ $types = [
                 <?php foreach ($rows as $row):
                     $type = array_key_exists($row['type'], $types) ? $row['type'] : 'auction_ended';
                     $meta = $types[$type];
+                    // Przebicie w juz zakonczonej aukcji: nie ma czego przebijac, CTA prowadzi do szczegolow.
+                    if ($type === 'outbid' && ($row['ended'] ?? false)) {
+                        $meta['cta'] = $types['auction_ended']['cta'];
+                    }
                     $title = (string) $row['title'];
                     $statusClass = $type === 'auction_ended' ? 'lost' : $type; ?>
                     <li>
@@ -92,7 +97,7 @@ $types = [
                                 </p>
                             </div>
                             <span class="status-label status-label--<?= $e($statusClass) ?>"><?= $e($meta['label']) ?></span>
-                            <a class="button button--<?= $type === 'outbid' ? 'primary' : 'secondary' ?> button--small" href="<?= $e($row['href']) ?>"
+                            <a class="button button--<?= $type === 'outbid' && !($row['ended'] ?? false) ? 'primary' : 'secondary' ?> button--small" href="<?= $e($row['href']) ?>"
                                aria-label="<?= $e($meta['cta'] . ': ' . $title) ?>"><?= $e($meta['cta']) ?></a>
                         </article>
                     </li>
