@@ -28,6 +28,7 @@ $initials = $isLoggedIn ? (string) ($currentUser['initials'] ?? '') : '';
         </div>
 
         <?php if ($isLoggedIn): ?>
+            <?php if (($currentUser['role'] ?? '') !== 'ADMIN'): ?>
             <a class="notification-bell" href="/notifications"
                aria-label="<?= $e($t('nav.notifications', 'Powiadomienia')) ?><?= $unreadCount > 0 ? ' (' . $unreadCount . ')' : '' ?>">
                 <span aria-hidden="true">🔔</span>
@@ -35,6 +36,7 @@ $initials = $isLoggedIn ? (string) ($currentUser['initials'] ?? '') : '';
                     <span class="notification-bell__count" aria-hidden="true"><?= $e($unreadCount > 99 ? '99+' : (string) $unreadCount) ?></span>
                 <?php endif; ?>
             </a>
+            <?php endif; ?>
             <a class="user-tile" href="<?= $e($accountHref) ?>">
                 <span class="avatar" aria-hidden="true"><?= $e($initials) ?></span>
                 <span class="user-tile__text">
