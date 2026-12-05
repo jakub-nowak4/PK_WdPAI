@@ -110,6 +110,8 @@ export function createPanel(root, i18n, { onNeedSync }) {
             view.price = auction.currentPrice;
             view.minIncrement = auction.minIncrement;
             view.minNextBid = auction.minNextBid;
+            root.dataset.priceGrosze = String(auction.currentPrice);
+            root.dataset.minNextBidGrosze = String(auction.minNextBid);
 
             setText(all('[data-current-price]'), auction.currentPriceFormatted);
             setText(all('[data-min-next-bid]'), auction.minNextBidFormatted);
