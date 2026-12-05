@@ -12,8 +12,11 @@ $sortOptions = [
     'price_asc' => $t('sort.price_asc', 'Cena rosnąco'),
     'price_desc' => $t('sort.price_desc', 'Cena malejąco'),
 ];
+// Aktywne filtry (q, brand, priceMax lub sort inny niz domyslny) => panel otwarty takze na mobile.
+$hasActiveFilters = ($filters['q'] ?? '') !== '' || ($filters['brand'] ?? '') !== ''
+    || ($filters['priceMax'] ?? '') !== '' || (($filters['sort'] ?? 'ending') !== 'ending');
 ?>
-<details class="auction-filters" open>
+<details class="auction-filters auction-filters__toggle" data-auction-filters<?= $hasActiveFilters ? ' open' : '' ?>>
     <summary class="auction-filters__summary"><?= $e($t('filters.title', 'Filtry')) ?></summary>
     <form class="auction-filters__form" method="get" action="/auctions">
         <?php if (($filters['q'] ?? '') !== ''): ?>
@@ -53,3 +56,4 @@ $sortOptions = [
         <a class="auction-filters__clear" href="/auctions"><?= $e($t('filters.clear', 'Wyczyść filtry')) ?></a>
     </form>
 </details>
+<script type="module" src="/js/auction-filters.js"></script>
