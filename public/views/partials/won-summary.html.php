@@ -20,7 +20,7 @@ $steps = [
 <section class="alert alert--success won-summary" aria-labelledby="won-title">
     <span class="won-summary__icon" aria-hidden="true">✓</span>
     <p class="status-label status-label--won"><?= $e($t('won.label', 'Aukcja zakończona pomyślnie')) ?></p>
-    <h2 class="won-summary__title" id="won-title"><?= $e($t('won.title', 'Gratulacje! Wygrałeś aukcję')) ?></h2>
+    <h1 class="won-summary__title" id="won-title"><?= $e($t('won.title', 'Gratulacje! Wygrałeś aukcję')) ?></h1>
     <p class="won-summary__text"><?= $e($t('won.text', 'Twoja oferta okazała się najwyższa. Poniżej znajdziesz dane sprzedającego i kolejne kroki.')) ?></p>
 
     <article class="won-summary__car" aria-labelledby="won-car-title">
