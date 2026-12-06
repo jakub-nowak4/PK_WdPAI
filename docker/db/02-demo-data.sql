@@ -83,6 +83,26 @@ FROM (VALUES
 JOIN brands    b ON b.slug = v.brand_slug
 JOIN companies c ON c.name = 'Auto Import Kraków';
 
+-- 3a. Zdjecia aukcji demo: jedno na aukcje, position = 1 (okladka w widoku auction_summary).
+--     Pliki to wygenerowane ilustracje w sledzonym katalogu public/img/demo/ (nie w public/uploads/,
+--     ktory jest w .gitignore); w bazie tylko sciezka. Nginx serwuje je statycznie, a UploadService::delete()
+--     kasuje wylacznie pliki z /uploads/auctions/, wiec usuniecie aukcji demo nie rusza tych plikow.
+INSERT INTO auction_images (auction_id, path, position)
+SELECT a.id, v.path, 1
+FROM (VALUES
+    ('BMW 320d Touring xDrive',        '/img/demo/bmw-320d.png'),
+    ('Tesla Model 3 Long Range',       '/img/demo/tesla-model-3.png'),
+    ('Audi A4 Avant 2.0 TDI S line',   '/img/demo/audi-a4.png'),
+    ('Volkswagen Golf VIII 1.5 TSI',   '/img/demo/vw-golf.png'),
+    ('Toyota RAV4 2.5 Hybrid AWD',     '/img/demo/toyota-rav4.png'),
+    ('Mercedes-Benz C 220 d AMG Line', '/img/demo/mercedes-c220d.png'),
+    ('Porsche Macan S 3.0 V6',         '/img/demo/porsche-macan.png'),
+    ('Ford Mustang GT 5.0 V8',         '/img/demo/ford-mustang.png'),
+    ('Volvo XC60 D4 Momentum',         '/img/demo/volvo-xc60.png'),
+    ('Honda Civic 1.0 VTEC Turbo',     '/img/demo/honda-civic.png')
+) AS v(title, path)
+JOIN auctions a ON a.title = v.title;
+
 -- 4. Oferty. Kwoty unikalne w aukcji, pierwsza >= cena wywolawcza, kazda kolejna o >= min_increment.
 --    Czasy wzgledne (ujemne = w przeszlosci); oferty zakonczonych aukcji sa przed ends_at.
 INSERT INTO bids (auction_id, user_id, amount, created_at)
