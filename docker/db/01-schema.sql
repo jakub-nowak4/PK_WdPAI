@@ -112,7 +112,8 @@ CREATE TABLE auction_images (
     CONSTRAINT auction_images_path_uq      UNIQUE (path),
     CONSTRAINT auction_images_position_uq  UNIQUE (auction_id, position),
     CONSTRAINT auction_images_position_chk CHECK (position BETWEEN 1 AND 8),
-    CONSTRAINT auction_images_path_chk     CHECK (path ~ '^/uploads/auctions/[0-9a-f]{32}\.(jpg|png|webp)$')
+    -- upload uzytkownika (losowa nazwa hex) albo zdjecie demo ze sledzonego public/img/demo/
+    CONSTRAINT auction_images_path_chk     CHECK (path ~ '^(/uploads/auctions/[0-9a-f]{32}|/img/demo/[a-z0-9-]{1,40})\.(jpg|png|webp)$')
 );
 
 -- 6. Oferty: encja asocjacyjna users N:M auctions (z atrybutami: kwota, czas)
