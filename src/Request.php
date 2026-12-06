@@ -35,6 +35,7 @@ final class Request
         private readonly string $body = '',
         private readonly array $files = [],
         private readonly bool $bodyDiscarded = false,
+        private readonly string $remoteAddr = '',
     ) {
     }
 
@@ -65,7 +66,17 @@ final class Request
             // (docker/nginx/nginx.conf). Gdyby ciało jednak dotarło, PHP zostawia Content-Length > 0 i puste $_POST oraz $_FILES.
             ($_SERVER['REQUEST_BODY_TOO_LARGE'] ?? '') === '1'
                 || (((int) ($_SERVER['CONTENT_LENGTH'] ?? 0)) > 0 && $_POST === [] && $_FILES === []),
+            (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
         );
+    }
+
+    /*
+    Adres IP klienta wyłącznie z REMOTE_ADDR (nagłówka X-Forwarded-For nie czytamy: klient mógłby go
+    podrobić i obejść limit prób logowania). Brak lub niepoprawny adres to 0.0.0.0.
+    */
+    public function clientIp(): string
+    {
+        return filter_var($this->remoteAddr, FILTER_VALIDATE_IP) !== false ? $this->remoteAddr : '0.0.0.0';
     }
 
     /*
