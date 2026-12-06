@@ -298,6 +298,8 @@ return [
     'photo.too_big' => 'Plik {name} jest za duży (limit {max} MB).',
     'photo.bad_type' => 'Plik {name} ma niedozwolony format. Dozwolone: JPG, PNG, WebP.',
     'photo.cover' => 'okładka',
+    'photo.remove' => 'Usuń zdjęcie {name}',
+    'form.errors_title' => 'Popraw błędy w formularzu:',
     'field.auction_title' => 'Tytuł ogłoszenia',
     'field.auction_title_hint' => 'Od 5 do 120 znaków, np. 2018 Ford Mustang GT',
     'field.brand' => 'Marka',

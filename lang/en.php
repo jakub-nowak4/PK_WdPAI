@@ -298,6 +298,8 @@ return [
     'photo.too_big' => 'The file {name} is too large (limit {max} MB).',
     'photo.bad_type' => 'The file {name} has an unsupported format. Allowed: JPG, PNG, WebP.',
     'photo.cover' => 'cover',
+    'photo.remove' => 'Remove photo {name}',
+    'form.errors_title' => 'Fix the errors in the form:',
     'field.auction_title' => 'Listing title',
     'field.auction_title_hint' => '5 to 120 characters, e.g. 2018 Ford Mustang GT',
     'field.brand' => 'Brand',
