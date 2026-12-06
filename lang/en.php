@@ -121,6 +121,7 @@ return [
 
     // Login
     'auth.invalid_credentials' => 'Invalid e-mail or password.',
+    'auth.too_many_attempts' => 'Too many failed login attempts. Try again in {minutes} min.',
     'auth.logged_out' => 'You have been logged out.',
     'auth.account_blocked' => 'This account is blocked.',
 
