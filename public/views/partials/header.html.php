@@ -29,7 +29,7 @@ $initials = $isLoggedIn ? (string) ($currentUser['initials'] ?? '') : '';
 
         <?php if ($isLoggedIn): ?>
             <?php if (($currentUser['role'] ?? '') !== 'ADMIN'): ?>
-            <a class="notification-bell" href="/notifications"
+            <a class="notification-bell" href="/notifications" data-bell-label="<?= $e($t('nav.notifications', 'Powiadomienia')) ?>"
                aria-label="<?= $e($t('nav.notifications', 'Powiadomienia')) ?><?= $unreadCount > 0 ? ' (' . $unreadCount . ')' : '' ?>">
                 <span aria-hidden="true">🔔</span>
                 <?php if ($unreadCount > 0): ?>

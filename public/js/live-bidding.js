@@ -1,5 +1,6 @@
 // Licytacja na zywo na /auctions/{id}: polling stanu (GET), odliczanie wg czasu serwera, skladanie oferty (POST).
 // Moduly: bidding/api.js, poller.js, panel.js, countdown.js, history.js, bid-form.js, messages.js, format.js, dom.js.
+import { createBell } from './bidding/bell.js';
 import { createBanner } from './bidding/banner.js';
 import { createBidForm } from './bidding/bid-form.js';
 import { syncHidden } from './bidding/dom.js';
@@ -14,6 +15,7 @@ if (root && i18nElement) {
     const i18n = JSON.parse(i18nElement.textContent);
     syncHidden(document);
 
+    const bell = createBell();
     const messages = createMessages(root);
     const poller = createPoller(root.dataset.stateUrl, {
         onState: (state) => handleState(state, { fromBid: false }),
@@ -28,6 +30,7 @@ if (root && i18nElement) {
     function handleState(state, { fromBid }) {
         const wasLeading = panel.view.viewerStatus === 'leading';
         const outcome = panel.apply(state);
+        bell.update(state?.viewer?.unreadNotifications);
         if (wasLeading && panel.view.viewerStatus !== 'leading') {
             // przebicie: stary sukces ("Oferta przyjeta", "Prowadzisz") przestaje byc prawdziwy
             messages.clearStatus('success');
