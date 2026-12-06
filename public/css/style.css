@@ -1210,6 +1210,14 @@ button {
 
 .bottom-nav__list > li {
     flex: 1;
+    min-width: 0;
+}
+
+.bottom-nav__label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .bottom-nav__link {
@@ -3254,8 +3262,9 @@ body:has(.bid-panel[aria-busy="true"]) .bid-bar__submit:disabled::before {
 
     .data-table__actions .data-table__note {
         display: inline-block;
-        max-width: 12rem;
+        max-width: 9rem;
         white-space: normal;
+        overflow-wrap: anywhere;
         vertical-align: middle;
     }
 }
@@ -4071,15 +4080,16 @@ textarea.form-field__control {
 }
 
 .page--my-bids .tabs {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    min-width: 0;
     max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
 }
 
 .page--my-bids .tabs__item {
-    flex: none;
-    white-space: nowrap;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 var(--space-sm);
+    text-align: center;
 }
 
 .my-bids {
@@ -4154,11 +4164,24 @@ textarea.form-field__control {
 }
 
 .notification--unread .notification__meta::after {
-    content: "Nowe" / "";
+    content: "";
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
     margin-left: var(--space-sm);
-    color: var(--color-accent-text);
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+}
+
+.notification__price {
+    margin-top: var(--space-xs);
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+}
+
+.notification__price strong {
+    color: var(--color-text);
     font-weight: 800;
-    text-transform: uppercase;
 }
 
 .notification__icon {
