@@ -35,6 +35,6 @@ $describedBy = trim(($hint !== '' ? $id . '-hint ' : '') . ($error !== '' ? $id 
         <p class="form-field__hint" id="<?= $e($id) ?>-hint"><?= $e($hint) ?></p>
     <?php endif; ?>
     <?php if ($error !== ''): ?>
-        <p class="form-field__error" id="<?= $e($id) ?>-error" role="alert"><?= $e($error) ?></p>
+        <p class="form-field__error" id="<?= $e($id) ?>-error"><?= $e($error) ?></p>
     <?php endif; ?>
 </div>

@@ -104,7 +104,7 @@ $descriptionDescribedBy = trim('field-description-hint' . ($descriptionError !==
                     <span id="description-counter"><?= mb_strlen((string) ($old['description'] ?? '')) ?> / 5000</span>
                 </p>
                 <?php if ($descriptionError !== ''): ?>
-                    <p class="form-field__error" id="field-description-error" role="alert"><?= $e($descriptionError) ?></p>
+                    <p class="form-field__error" id="field-description-error"><?= $e($descriptionError) ?></p>
                 <?php endif; ?>
             </div>
         </fieldset>
@@ -123,7 +123,7 @@ $descriptionDescribedBy = trim('field-description-hint' . ($descriptionError !==
                     <?= $e($t('field.photos_hint', 'JPG, PNG lub WebP, do 5 MB na plik, od 1 do 8 zdjęć. Pierwsze zdjęcie będzie okładką. Po błędzie formularza wybierz pliki ponownie.')) ?>
                 </p>
                 <?php if ($photoError !== ''): ?>
-                    <p class="form-field__error" id="field-photos-error" role="alert"><?= $e($photoError) ?></p>
+                    <p class="form-field__error" id="field-photos-error"><?= $e($photoError) ?></p>
                 <?php endif; ?>
                 <ul class="photo-preview" data-photo-preview aria-label="<?= $e($t('create.photos_preview', 'Podgląd wybranych zdjęć')) ?>"></ul>
             </div>
