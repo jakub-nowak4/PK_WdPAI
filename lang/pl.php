@@ -121,6 +121,7 @@ return [
 
     // Logowanie
     'auth.invalid_credentials' => 'Nieprawidłowy e-mail lub hasło.',
+    'auth.too_many_attempts' => 'Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za {minutes} min.',
     'auth.logged_out' => 'Wylogowano.',
     'auth.account_blocked' => 'Konto jest zablokowane.',
 
