@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Exception\AccountBlockedException;
 use App\Exception\InvalidCredentialsException;
+use App\Exception\TooManyAttemptsException;
 use App\Exception\ValidationException;
 use App\Request;
 use App\Service\AuthService;
@@ -49,7 +50,19 @@ final class SecurityController extends AppController
         $next = $this->safeNext($request->post('next'));
 
         try {
-            $user = $this->auth->login($email, $this->postString($request, 'password'));
+            $user = $this->auth->login($email, $this->postString($request, 'password'), $request->clientIp());
+        } catch (TooManyAttemptsException $exception) {
+            // Blokada czasowa (docs/api.md, 2.4): 429, Retry-After w sekundach, ten sam komunikat dla każdego adresu.
+            http_response_code(429);
+            header('Retry-After: ' . $exception->retryAfterSeconds());
+            $this->render('security/login', [
+                'pageTitle' => $this->translator->translate('page.login.title'),
+                'formError' => $exception->getMessage(),
+                'old' => ['email' => $email],
+                'next' => $next ?? '',
+            ]);
+
+            return;
         } catch (ValidationException $exception) {
             http_response_code($exception->statusCode());
             $this->render('security/login', [

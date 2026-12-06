@@ -19,6 +19,7 @@ use App\Repository\AuctionRepository;
 use App\Repository\BidRepository;
 use App\Repository\BrandRepository;
 use App\Repository\CompanyRepository;
+use App\Repository\LoginAttemptRepository;
 use App\Repository\NotificationRepository;
 use App\Repository\UserRepository;
 use App\Request;
@@ -111,6 +112,7 @@ $routing = new Routing([
         $database->getConnection(),
         $translator,
         $welcomeMail,
+        new LoginAttemptRepository($database->getConnection()),
     ),
     AuctionListService::class => static fn (): AuctionListService => new AuctionListService(
         new AuctionRepository($database->getConnection()),

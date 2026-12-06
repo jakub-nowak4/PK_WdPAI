@@ -7,10 +7,13 @@ namespace App\Service;
 use App\Exception\AccountBlockedException;
 use App\Exception\InvalidCredentialsException;
 use App\Exception\MailException;
+use App\Exception\TooManyAttemptsException;
 use App\Exception\ValidationException;
+use App\Model\LoginAttemptStats;
 use App\Model\Role;
 use App\Model\User;
 use App\Repository\CompanyRepository;
+use App\Repository\LoginAttemptRepository;
 use App\Repository\UserRepository;
 
 /*
@@ -33,6 +36,12 @@ final class AuthService
     // Telefon opcjonalny; ten sam wzorzec ma CHECK companies_phone_chk w bazie.
     public const PHONE_PATTERN = '/^\+?[0-9 ]{9,15}$/D';
 
+    // Limit nieudanych logowań (docs/api.md, 2.4): blokada, gdy liczba prób w oknie jest WIĘKSZA od progu,
+    // czyli od 4. nieudanej próby pary e-mail + IP albo od 20. z jednego IP.
+    public const LOGIN_MAX_FAILURES_PER_PAIR = 3;
+    public const LOGIN_MAX_FAILURES_PER_IP = 19;
+    public const LOGIN_WINDOW_MINUTES = 15;
+
     private const SQLSTATE_UNIQUE_VIOLATION = '23505';
 
     // Hash bcrypt losowego, nieużywanego hasła: logowanie na nieistniejące konto robi tyle samo pracy co zwykłe.
@@ -45,6 +54,7 @@ final class AuthService
         private readonly \PDO $pdo,
         private readonly Translator $translator,
         private readonly WelcomeMailService $welcomeMail,
+        private readonly LoginAttemptRepository $loginAttempts,
     ) {
     }
 
@@ -152,11 +162,17 @@ final class AuthService
      * ogólny komunikat). Hasło sprawdzamy także dla nieistniejącego konta (hash zastępczy),
      * żeby czas odpowiedzi nie zdradzał, czy e-mail jest w bazie.
      *
+     * Limit prób: po walidacji, PRZED password_verify, sprawdzamy blokadę pary e-mail + IP i samego IP
+     * (TooManyAttemptsException 429, jeden komunikat dla każdego adresu). Nieudana próba trafia do
+     * login_attempts i do logu (`auth=failed`); ta, która przekroczy próg, już dostaje komunikat blokady.
+     * Poprawne hasło zeruje licznik pary.
+     *
      * @throws ValidationException
      * @throws InvalidCredentialsException
+     * @throws TooManyAttemptsException zablokowana para lub IP (429)
      * @throws AccountBlockedException poprawne hasło, ale konto zablokowane (403)
      */
-    public function login(string $email, string $password): User
+    public function login(string $email, string $password, string $ip): User
     {
         $email = mb_strtolower(trim($email));
         $errors = [];
@@ -177,13 +193,34 @@ final class AuthService
             throw new ValidationException($errors, 422);
         }
 
+        $emailHash = hash('sha256', $email);
+
+        // Próby odrzucone blokadą nie są zapisywane, więc blokada nie wydłuża się przy każdym kliknięciu.
+        $lockedFor = $this->lockSeconds($this->loginAttempts->statsFor($emailHash, $ip, self::LOGIN_WINDOW_MINUTES));
+        if ($lockedFor !== null) {
+            $this->logFailedLogin($ip, $emailHash, 'locked');
+
+            throw $this->tooManyAttempts($lockedFor);
+        }
+
         $user = $this->users->findByEmail($email);
         $passwordMatches = password_verify($password, $user?->getPasswordHash() ?? self::DUMMY_HASH);
 
         // Bajt \0 kończy hasło dla crypt(), więc "abc\0x" przeszłoby jako "abc"; rejestracja takich haseł nie przyjmuje.
         if ($user === null || !$passwordMatches || str_contains($password, "\0")) {
+            $this->loginAttempts->recordFailure($emailHash, $ip);
+            $this->logFailedLogin($ip, $emailHash, 'bad_credentials');
+
+            // Ta próba mogła przekroczyć próg: wtedy odpowiedź to już komunikat blokady, nie „zły e-mail lub hasło".
+            $lockedFor = $this->lockSeconds($this->loginAttempts->statsFor($emailHash, $ip, self::LOGIN_WINDOW_MINUTES));
+            if ($lockedFor !== null) {
+                throw $this->tooManyAttempts($lockedFor);
+            }
+
             throw new InvalidCredentialsException($this->translator->translate('auth.invalid_credentials'));
         }
+
+        $this->loginAttempts->clearPair($emailHash, $ip);
 
         // Dopiero po poprawnym haśle, więc komunikat widzi tylko właściciel konta (nie ujawnia, czy e-mail istnieje).
         if ($user->isBlocked()) {
@@ -191,6 +228,47 @@ final class AuthService
         }
 
         return $user;
+    }
+
+    /*
+    Za ile sekund skończy się blokada, albo null, gdy logowanie jest dozwolone. Przy obu progach naraz
+    liczy się dłuższy czas (do wygaśnięcia najstarszej próby w oknie).
+    */
+    private function lockSeconds(LoginAttemptStats $stats): ?int
+    {
+        $seconds = [];
+
+        if ($stats->getPairCount() > self::LOGIN_MAX_FAILURES_PER_PAIR) {
+            $seconds[] = $stats->getPairSecondsToExpiry() ?? 1;
+        }
+
+        if ($stats->getIpCount() > self::LOGIN_MAX_FAILURES_PER_IP) {
+            $seconds[] = $stats->getIpSecondsToExpiry() ?? 1;
+        }
+
+        return $seconds === [] ? null : max($seconds);
+    }
+
+    private function tooManyAttempts(int $retryAfterSeconds): TooManyAttemptsException
+    {
+        return new TooManyAttemptsException(
+            $this->translator->translate('auth.too_many_attempts', ['minutes' => max(1, (int) ceil($retryAfterSeconds / 60))]),
+            $retryAfterSeconds,
+        );
+    }
+
+    /*
+    Jedna linia logu na nieudaną próbę (Bingo E5): IP i skrót e-maila (pierwsze 12 znaków SHA-256),
+    bez hasła i jawnego adresu.
+    */
+    private function logFailedLogin(string $ip, string $emailHash, string $reason): void
+    {
+        error_log(LineLogger::formatLine('WARNING', sprintf(
+            'auth=failed ip=%s email_hash=%s reason=%s',
+            $ip,
+            substr($emailHash, 0, 12),
+            $reason,
+        )));
     }
 
     /**
