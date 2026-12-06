@@ -162,6 +162,18 @@ CREATE INDEX notifications_auction_idx ON notifications (auction_id);
 CREATE UNIQUE INDEX notifications_once_uq ON notifications (user_id, auction_id, type)
     WHERE type IN ('won', 'auction_ended');
 
+-- Nieudane proby logowania (limit prob, docs/api.md 2.4): bez FK do users (takze nieistniejace adresy) i bez jawnego e-maila
+CREATE TABLE login_attempts (
+    id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email_hash CHAR(64) NOT NULL,
+    ip         INET NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT login_attempts_email_hash_chk CHECK (email_hash ~ '^[0-9a-f]{64}$')
+);
+CREATE INDEX login_attempts_pair_idx    ON login_attempts (email_hash, ip, created_at);
+CREATE INDEX login_attempts_ip_idx      ON login_attempts (ip, created_at);
+CREATE INDEX login_attempts_created_idx ON login_attempts (created_at);
+
 -- 9. Dane slownikowe (potrzebne aplikacji niezaleznie od danych demo)
 INSERT INTO brands (name, slug) VALUES
     ('Alfa Romeo', 'alfa-romeo'), ('Audi', 'audi'), ('BMW', 'bmw'), ('Chevrolet', 'chevrolet'),
