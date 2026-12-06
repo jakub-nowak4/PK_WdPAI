@@ -16,6 +16,7 @@ $keys = [
     'photo.too_big' => 'Plik {name} jest za duży (limit {max} MB).',
     'photo.bad_type' => 'Plik {name} ma niedozwolony format. Dozwolone: JPG, PNG, WebP.',
     'photo.cover' => 'okładka',
+    'photo.remove' => 'Usuń zdjęcie {name}',
 ];
 $messages = [];
 foreach ($keys as $key => $default) {

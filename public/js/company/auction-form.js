@@ -25,9 +25,35 @@ function checkPhotos(input, list) {
     } else {
         clearError(input);
     }
-    // Podglad tylko dla poprawnego zestawu; przy bledzie lista jest pusta.
-    renderPreview(list, result ? [] : files, messages['photo.cover'] ?? '');
+    // Z przyciskami usuwania, tylko gdy przegladarka pozwala przebudowac input.files.
+    const removal = canRebuildFiles()
+        ? { label: messages['photo.remove'] ?? '', onRemove: (index) => removePhoto(input, list, index) }
+        : null;
+    // Bez wsparcia DataTransfer podglad tylko dla poprawnego zestawu (jak dotad).
+    renderPreview(list, removal || !result ? files : [], messages['photo.cover'] ?? '', removal);
     return result === null;
+}
+
+function canRebuildFiles() {
+    try {
+        return typeof DataTransfer === 'function' && new DataTransfer().files instanceof FileList;
+    } catch {
+        return false;
+    }
+}
+
+function removePhoto(input, list, index) {
+    const transfer = new DataTransfer();
+    [...input.files].forEach((file, position) => {
+        if (position !== index) {
+            transfer.items.add(file);
+        }
+    });
+    input.files = transfer.files;
+    checkPhotos(input, list);
+    // Fokus na kolejnym przycisku usuwania albo na polu plikow, gdy nic nie zostalo.
+    const buttons = list.querySelectorAll('.photo-preview__remove');
+    (buttons[Math.min(index, buttons.length - 1)] ?? input).focus();
 }
 
 function initCounter(textarea) {
