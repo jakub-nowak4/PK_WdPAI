@@ -453,17 +453,30 @@ aukcji i panel firmy.
 
 ## Testy
 
-Testy jednostkowe (PHPUnit, `tests/`) działają bez bazy danych, na atrapach i czystych klasach
-(dotąd: router `App\Routing`, `App\Model\Money`, `Translator`, `AuctionFormValidator`,
-`UploadService` (obrazy generowane w teście przez GD, katalog tymczasowy sprzątany w `tearDown()`),
-`App\Request`, `BidRules` (pierwsza oferta, krok, granica `Money::MAX_GROSZE`, anti-sniping 31/30/0 s),
-`BidService` (ścieżki sprzed transakcji: rola, blokada konta, zła kwota) oraz `AuthService`
-(walidacja rejestracji kupującego i firmy oraz logowania przed dostępem do bazy; baza to SQLite bez tabel,
-więc każde niepotrzebne zapytanie wywaliłoby test). Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
+Testy jednostkowe (PHPUnit 12, konfiguracja `phpunit.xml.dist`, katalog `tests/`) działają bez bazy danych,
+na atrapach i czystych klasach. Obejmują przypadki poprawne i błędne (np. zły format, przekroczony zakres, zła rola).
+
+| Plik | Co sprawdza |
+|---|---|
+| `tests/RoutingTest.php` | router: trasy statyczne i z parametrem, `{id}` jako `int`, 400 dla złego `{id}`, 404 dla nieznanej trasy i niezarejestrowanej metody, `PATCH` i `DELETE` |
+| `tests/RequestTest.php` | `App\Request`: query, niepoprawny UTF-8 (400), ciało JSON, IP tylko z `REMOTE_ADDR` |
+| `tests/Model/MoneyTest.php` | `Money`: przeliczenie zł na grosze, granice zakresu, formatowanie w zł |
+| `tests/Service/BidRulesTest.php` | `BidRules`: pierwsza oferta, krok, granica `Money::MAX_GROSZE`, anti-sniping 31/30/0 s |
+| `tests/Service/BidServiceGuardTest.php` | `BidService` przed transakcją: rola, blokada konta, zła kwota |
+| `tests/Service/AuthServiceValidationTest.php` | `AuthService`: walidacja rejestracji kupującego i firmy oraz logowania przed dostępem do bazy (baza to SQLite bez tabel, więc każde zbędne zapytanie wywaliłoby test) |
+| `tests/Service/AuctionFormValidatorTest.php` | reguły formularza aukcji |
+| `tests/Service/UploadServiceTest.php` | upload: rozmiar, rzeczywisty MIME, rozszerzenie, losowa nazwa (obrazy generowane przez GD, katalog tymczasowy sprzątany w `tearDown()`) |
+| `tests/Service/TranslatorTest.php` | tłumaczenia PL/EN, parametry, brakujący klucz, te same klucze w `lang/pl.php` i `lang/en.php` |
+| `tests/Support/MailTextTest.php` | `MailText`: znaki sterujące w treści e-maila zamieniane na spację |
+| `tests/ThemeScriptCspHashTest.php` | hash skryptu motywu w `<head>` zgadza się z nagłówkiem CSP, layout ma końce linii LF (T-122) |
+
+Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
 ```
+
+Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`.
 
 ### Testy scenariuszy i bezpieczeństwa (curl na działającej aplikacji)
 
@@ -509,7 +522,8 @@ Wynik „OK” oznacza, że faktyczny kod i treść odpowiedzi zgadzają się z 
 | Wylogowanie `POST /logout` i stary plik cookie | 303 na `/`, potem `/my-bids` 303 na `/login`; strony chronione mają `Cache-Control: no-store` | OK |
 | Błąd 500 (zatrzymana baza): `/auctions`, `/my-bids`, `/api/auctions/8/state` | 500 bez PDO, SQLSTATE, ścieżek i stosu w treści; szczegóły tylko w logu | OK |
 
-Czego nie sprawdzono tym zestawem: limitu prób logowania i HTTPS (jeszcze nie istnieją), zachowania przeglądarki
+Czego nie sprawdzono tym zestawem: limitu prób logowania (istnieje od T-098; sprawdzony osobno `curl`-em w T-053,
+patrz pole A4 w [Security Bingo](#security-bingo)), HTTPS (jeszcze nie istnieje, T-099), zachowania przeglądarki
 (przycisk „Wstecz”, wykonanie skryptów w DOM), awarii Mailpit i rejestracji firmy.
 
 ## Security Bingo
@@ -606,11 +620,13 @@ Ręcznie sprawdzono też: link „Przejdź do treści" jest pierwszym elementem 
 
 | # | Problem | Kryterium | Kroki | Proponowana poprawka | Status |
 |---|---|---|---|---|---|
-| 1 | Zapisany motyw nie jest odtwarzany po przeładowaniu strony: `<html>` nie dostaje `data-theme`, strona jest jasna, a przełącznik pokazuje „Ciemny" ([zrzut](readme-assets/wcag/bug-theme-not-restored-on-load.jpg)). Przyczyna: skrypt anti-FOUC w `layout.html.php` został zmieniony w T-091, a hash w nagłówku CSP (`docker/nginx/security-headers.conf`, T-106) dotyczy starej treści, więc przeglądarka blokuje skrypt. Hash aktualnej treści (LF): `sha256-KoHTB3XXQIUuQfLUjtuqNtGPrvJRHY6tHvmrk4Z9xKU=` | 1.4.1/1.4.3 (preferencje użytkownika), kryterium 16 | Wybierz „Ciemny", przeładuj dowolną stronę | Podmienić hash w CSP na aktualny; dodatkowo `theme.js` powinien przy starcie wywołać `applyMode(getMode())` jako zabezpieczenie | otwarte (zgłoszone do ról frontend/backend) |
+| 1 | Zapisany motyw nie jest odtwarzany po przeładowaniu strony: `<html>` nie dostaje `data-theme`, strona jest jasna, a przełącznik pokazuje „Ciemny" ([zrzut](readme-assets/wcag/bug-theme-not-restored-on-load.jpg)). Przyczyna: skrypt anti-FOUC w `layout.html.php` został zmieniony w T-091, a hash w nagłówku CSP (`docker/nginx/security-headers.conf`, T-106) dotyczy starej treści, więc przeglądarka blokuje skrypt. Hash aktualnej treści (LF): `sha256-KoHTB3XXQIUuQfLUjtuqNtGPrvJRHY6tHvmrk4Z9xKU=` | 1.4.1/1.4.3 (preferencje użytkownika), kryterium 16 | Wybierz „Ciemny", przeładuj dowolną stronę | Podmienić hash w CSP na aktualny; dodatkowo `theme.js` powinien przy starcie wywołać `applyMode(getMode())` jako zabezpieczenie | poprawione 10.12.2026 w T-122 (nowy hash w `docker/nginx/security-headers.conf`, końce linii LF w `.gitattributes`, test `ThemeScriptCspHashTest` pilnuje zgodności hasha), sprawdzone ręcznie w Chrome |
 | 2 | `/company`: miniatury aukcji mają `alt` identyczny z tytułem aukcji obok (axe `image-redundant-alt`, minor, 10 elementów) | best-practice (H67) | Zaloguj się jako `firma1@example.com`, otwórz `/company` | Ustawić `alt=""` na miniaturze w wierszu, gdzie tytuł jest już tekstem linku | otwarte |
 | 3 | Zmiana motywu przełącznikiem wywołuje przejścia CSS; w trakcie animacji narzędzia mierzące kontrast dają fałszywe wyniki | – | – | brak działania, tylko uwaga do metody pomiaru | zamknięte (nie jest błędem) |
 
-Poprawki naniesione w odpowiedzi na ten raport będą dopisane z datą ponownego audytu.
+Poprawka problemu 1 (T-122) została sprawdzona ręcznie; ponownego przebiegu axe-core po poprawce nie wykonano,
+więc liczby w tabeli wyżej pochodzą z audytu z 10.12.2026 sprzed T-122. Problem 2 czeka na poprawkę w widoku
+panelu firmy.
 
 ### Czego raport nie obejmuje
 
