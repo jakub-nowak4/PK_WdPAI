@@ -6,3 +6,6 @@ docker/cron/crontab text eol=lf
 docker/**/*.conf text eol=lf
 docker/**/Dockerfile text eol=lf
 docker/db/*.sql text eol=lf
+# Widoki PHP: hash CSP inline-skryptu motywu (docker/nginx/security-headers.conf) liczy sie z bajtow
+# pliku, wiec CRLF z checkoutu na Windows psuje hash i przegladarka blokuje skrypt (T-122).
+*.php text eol=lf
