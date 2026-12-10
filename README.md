@@ -426,7 +426,9 @@ aukcji i panel firmy.
 ## Testy
 
 Testy jednostkowe (PHPUnit, `tests/`) działają bez bazy danych, na atrapach i czystych klasach
-(dotąd: router `App\Routing`, `App\Model\Money`). Po `composer install` uruchom:
+(dotąd: router `App\Routing`, `App\Model\Money`, `Translator`, `AuctionFormValidator`,
+`UploadService` (obrazy generowane w teście przez GD, katalog tymczasowy sprzątany w `tearDown()`)
+oraz `App\Request`). Po `composer install` uruchom:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
