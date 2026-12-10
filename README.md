@@ -437,7 +437,53 @@ więc każde niepotrzebne zapytanie wywaliłoby test). Atrapy i fabryki modeli: 
 docker compose run --rm --no-deps php vendor/bin/phpunit
 ```
 
-## Zasady developmentu
+### Testy scenariuszy i bezpieczeństwa (curl na działającej aplikacji)
+
+Data: 2026-12-10. Osobny stos Compose na świeżej bazie demo (`docker compose -p motobid-t051 up -d server php db mailpit cron`,
+porty 8091/5491/8092), każde konto ma własny plik cookie (`curl -b/-c`), token CSRF pobierany z `<meta name="csrf-token">`.
+Wynik „OK” oznacza, że faktyczny kod i treść odpowiedzi zgadzają się z oczekiwanym.
+
+| Scenariusz | Oczekiwane | Wynik |
+|---|---|---|
+| Gość na `/my-bids`, `/notifications`, `/company`, `/admin`, `/auctions/3/won` | 303 na `/login` | OK |
+| Gość: `POST /api/auctions/9/bids` | 401 JSON `login_required` | OK |
+| Złe hasło przy logowaniu | 401, jeden komunikat | OK |
+| Kupujący na `/admin`, `/company`; firma na `/my-bids`, `/admin`; administrator na `/company`, `/notifications`; firma `pending` na `/company` | 403 | OK |
+| `/auctions/abc`, `/0`, `/007`, `/99999999999`, `?sort=cheap`, `?page=0`, `?brand=BMW`, `?q=%FF`, `/api/auctions/abc/state` | 400 | OK |
+| `/auctions/999999`, `/aukcje`, `/auctions/5/foo`, `GET /logout`, `PUT`/`DELETE`/`PATCH` na istniejącej trasie, `/api/nope` | 404 | OK |
+| `/auctions/{id}/won`: zwycięzca / inny kupujący / aukcja trwająca / brak aukcji | 200 / 403 / 404 / 404 | OK |
+| Oferta: za niska, `abc`, `1.5`, `0`, `-1`, `100000000001` | 422 `bid_too_low` / `amount_invalid` | OK |
+| Oferta na aukcję zakończoną, zaplanowaną, nieistniejącą; prowadzący znów oferuje | 409 / 409 / 404 / 409 `already_leading` | OK |
+| Oferta od firmy i administratora | 403 `forbidden_role` | OK |
+| Własna aukcja kupującego | nie do sprawdzenia: właścicielem aukcji jest firma, kupujący nie może jej mieć (blokuje rola) | nie dotyczy |
+| Anti-sniping: Golf kończy się za 20 s, oferta 55 000 zł | 201, `extended: true`, `ends_at - original_ends_at = 00:00:30` | OK |
+| Dwie równoczesne oferty (kryterium 25): 6 rund, dwóch nieprowadzących kupujących wysyła tę samą kwotę naraz na aukcję 6 | w każdej rundzie jeden 201 i jeden 422 `bid_too_low`; zero zduplikowanych kwot; kwoty ściśle rosnące (`bool_and(amount > prev)` = `t`) | OK |
+| To samo przy dwóch podwójnych kliknięciach tego samego użytkownika | 201 i 409 `already_leading`, jeden wiersz w bazie | OK |
+| Przebity dostaje powiadomienie `outbid` | wiersz w `notifications` | OK |
+| Usunięcie aukcji z ofertami (kryterium 22): GET i POST jako właściciel | 403 „Nie można usunąć aukcji, w której są oferty.”, aukcja zostaje | OK |
+| Ten sam `DELETE FROM auctions` wprost w SQL | błąd `violates RESTRICT setting of foreign key constraint "bids_auction_fk"` | OK |
+| Usunięcie aukcji bez ofert: GET / POST / drugi POST | 200 / 303 / 404; zdjęcia znikają z bazy i z dysku | OK |
+| Usunięcie cudzej aukcji (zatwierdzona firma 2 na aukcji firmy 1), kupujący, brak tokenu | 403, aukcja nietknięta | OK |
+| Zatwierdzanie firmy przez kupującego i przez firmę | 403, status firmy bez zmian | OK |
+| CSRF: `POST` bez tokenu albo z tokenem z cudzej sesji: `/login`, `/register`, `/register/company`, `/logout`, `/language`, `/notifications/read`, `/company/auctions`, `/company/auctions/{id}/delete`, `/admin/companies/{id}/approve\|reject`; token tylko w query | 403 | OK |
+| CSRF w API: oferta bez nagłówka `X-CSRF-Token` albo z cudzym | 403 `csrf_invalid` | OK |
+| Upload: plik 6 MB, tekst z `.jpg`, PNG z `.jpg`, GIF, SVG ze skryptem, brak zdjęć | 422, brak plików na dysku, brak nowej aukcji | OK |
+| Upload: poprawny JPEG, PNG oraz JPEG z doklejonym `<?php` i nazwa `shell.php.jpg` | 303; losowa nazwa `[0-9a-f]{32}.jpg\|png`; `Content-Type: image/jpeg`, `nosniff`; `/uploads/auctions/test.php` 404 | OK (plik z doklejonym kodem jest prawdziwym obrazem; PHP się nie wykonuje) |
+| XSS: imię `<img src=x onerror=...>` w rejestracji, tytuł i opis aukcji (`<script>`), `?q=`, formularz po błędzie, `?next=` | zawsze `&lt;`, zero surowych znaczników w `/auctions`, szczegółach, panelu firmy, ekranie usuwania, nagłówku | OK |
+| SQL injection: `?q=' OR 1=1--`, `'; DROP TABLE bids;--`, `UNION SELECT`, `brand=bmw'`, `sort=price_asc;DROP`, `priceMax=1 OR 1=1`, `/auctions/1%20OR%201=1`, `status=x'`, logowanie `' OR '1'='1` | 200 bez wyników (`q`) lub 400 / 422; tabela `bids` nietknięta (19 wierszy przed seriami ofert) | OK |
+| Mass assignment: `role=ADMIN` w rejestracji; `companyId`, `status`, `winning_bid_id` w formularzu aukcji | rola `BUYER`; aukcja firmy z sesji, `active`, bez zwycięzcy | OK |
+| IDOR: `/won` cudzej aukcji, cudze powiadomienia, cudze usuwanie | 403 / tylko własne / 403 | OK |
+| Pliki poza `public/`: `/.env`, `/config.php`, `/composer.json`, `/vendor/autoload.php`, `/src/Routing.php`, `/.git/config`, `/index.php`, `/uploads/`, `..%2f` | 403, 404 lub 400, brak treści | OK |
+| Otwarty redirect: `back` i `next` = `//evil.com`, `/\evil.com`, `https://evil.com` | zawsze lokalny adres (`/` lub `/auctions`) | OK |
+| Fiksacja sesji: `Cookie: PHPSESSID=atakujacy123` | serwer wystawia nowy identyfikator | OK |
+| Nagłówki: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, CSP, `HttpOnly; SameSite=Lax`, brak wersji nginx i `X-Powered-By` | obecne | OK |
+| Hasła: `$2y$10$` w bazie, brak wartości hasła w formularzu po błędzie, brak haseł w logach | jak obok | OK |
+| Wylogowanie `POST /logout` i stary plik cookie | 303 na `/`, potem `/my-bids` 303 na `/login`; strony chronione mają `Cache-Control: no-store` | OK |
+| Błąd 500 (zatrzymana baza): `/auctions`, `/my-bids`, `/api/auctions/8/state` | 500 bez PDO, SQLSTATE, ścieżek i stosu w treści; szczegóły tylko w logu | OK |
+
+Czego nie sprawdzono tym zestawem: limitu prób logowania i HTTPS (jeszcze nie istnieją), zachowania przeglądarki
+(przycisk „Wstecz”, wykonanie skryptów w DOM), awarii Mailpit i rejestracji firmy.
+
 
 - Branch dla każdej funkcji.
 - Małe, logiczne commity.
