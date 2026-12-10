@@ -29,7 +29,7 @@ W serwisie są trzy role zapisane w bazie:
 - **kupujący** (`BUYER`): przegląda aukcje, licytuje, widzi swoje oferty, powiadomienia i wygrane;
 - **firma** (`DEALER`): wystawia auta i zarządza swoimi aukcjami; konto działa dopiero po zatwierdzeniu
   przez administratora;
-- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm.
+- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm, blokuje i usuwa konta użytkowników.
 
 Gość może przeglądać aukcje, ale żeby licytować, musi się zalogować.
 
@@ -140,7 +140,7 @@ Przed pierwszym uruchomieniem zmień hasła `change-me`.
 
 | Usługa | Obraz | Rola | Port na hoście |
 |---|---|---|---|
-| `server` | `docker/nginx/Dockerfile` | Nginx, document root `public/`, PHP tylko przez `index.php`, nagłówki bezpieczeństwa | `APP_PORT` → 80 |
+| `server` | `docker/nginx/Dockerfile` (`nginx:stable-alpine`) | Nginx, document root `public/`, PHP tylko przez `index.php`, nagłówki bezpieczeństwa | `APP_PORT` → 80 |
 | `php` | `docker/php/Dockerfile` (`php:8.3-fpm-alpine`) | PHP-FPM 8.3 z `pdo_pgsql`, `gd`, `zip`, `bcmath`, `opcache` i Composerem | – |
 | `cron` | `docker/php/Dockerfile` | ten sam kod co `php`, zamiast PHP-FPM BusyBox `crond` z `docker/cron/crontab` | – |
 | `db` | `docker/db/Dockerfile` (`postgres:18`) | PostgreSQL; skrypty z `docker/db/` wykonują się przy pierwszym starcie | `POSTGRES_PORT` → 5432 |
@@ -169,7 +169,7 @@ docker compose exec db psql -U app -d app -c "\dt"
 
 | E-mail | Rola | Hasło | Uwagi |
 |---|---|---|---|
-| `admin@example.com` | ADMIN | `Admin123!` | zatwierdza konta firm |
+| `admin@example.com` | ADMIN | `Admin123!` | zatwierdza konta firm, blokuje i usuwa konta (`/admin/users`) |
 | `firma1@example.com` | DEALER (firma) | `Firma123!` | firma zatwierdzona, właściciel wszystkich aukcji demo |
 | `firma2@example.com` | DEALER (firma) | `Firma123!` | konto czeka na zatwierdzenie |
 | `kupujacy1@example.com` | BUYER | `Kupuj123!` | język PL |
@@ -236,6 +236,24 @@ i `firma1@example.com` dostają `auction_ended`. Zaplanowaną aukcję (np. „BM
 `starts_at = now() - INTERVAL '1 hour'` i uruchamiając skrypt (`activated=1`). Cron na hoście bez usługi `cron` działa tak samo:
 `* * * * * cd /ścieżka/do/projektu && docker compose exec -T php php bin/close-auctions.php`.
 
+## Poczta (e-mail)
+
+Poczta idzie przez własny klient SMTP `App\Service\MailService` (`fsockopen`, sprawdzanie kodów odpowiedzi serwera,
+nagłówki kodowane `=?UTF-8?B?...?=`, treść quoted-printable z „dot-stuffingiem”, limit 2 s na połączenie), bez
+zewnętrznej biblioteki. Adres serwera i nadawcy pochodzi ze zmiennych `SMTP_*`; lokalnie to Mailpit.
+
+| E-mail | Kiedy | Kto wysyła |
+|---|---|---|
+| powitalny | po rejestracji kupującego lub firmy, gdy konto jest już zapisane | `WelcomeMailService` (z `AuthService`) |
+| „Zostałeś przebity” | po `COMMIT` oferty, już po wysłaniu odpowiedzi 201 (`fastcgi_finish_request()`) | `OutbidNotifier` (z `BidApiController`) |
+| „Wygrałeś” | po `COMMIT` zamknięcia aukcji przez CRON, tylko gdy powiadomienie `won` powstało w tym przebiegu | `WonNotifier` (z `AuctionCloser`) |
+
+Błąd poczty nigdy nie cofa operacji (konta, oferty, wyniku aukcji): w logu jest jedna linia
+`mail=failed type=welcome|outbid|won userId=... reason=...` bez adresu odbiorcy i treści, a po rejestracji
+użytkownik widzi krótki komunikat. Jak sprawdzić: zarejestruj konto na `http://localhost:8080/register` i otwórz
+Mailpit `http://localhost:8025`; awarię pokazuje `docker compose stop mailpit`, ponowna rejestracja i
+`docker compose logs php`.
+
 ## Architektura
 
 Modularny monolit we własnym MVC, bez frameworka. Każde żądanie przechodzi tę samą drogę:
@@ -283,6 +301,38 @@ kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
 | Docker i baza | `docker/`, `docker-compose.yaml` | – | obrazy Nginx, PHP, PostgreSQL; `docker/db/01-schema.sql` i `02-demo-data.sql` |
 
 Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny szablon to `.env.example`.
+
+### Przepływ żądania: złożenie oferty
+
+Główny proces aplikacji to licytacja: firma dodaje aukcję, kupujący składają oferty, CRON zamyka aukcję i ustala
+zwycięzcę. Najważniejszy krok, złożenie oferty, przechodzi przez wszystkie warstwy:
+
+1. Przeglądarka (`public/js/bidding/api.js`) wysyła `POST /api/auctions/42/bids` z ciałem `{"amount": 4600000}`
+   i nagłówkiem `X-CSRF-Token`.
+2. Nginx przekazuje żądanie do `public/index.php`; `Routing` dopasowuje wzorzec `/api/auctions/{id}/bids`,
+   sprawdza `{id}` (zły format: 400) i woła `BidApiController::placeBid(42, $request)`.
+3. Kontroler sprawdza sesję (401), token CSRF (403), rolę kupującego (403) i ciało JSON (400), a potem woła
+   `BidService::placeBid()`.
+4. `BidService` sprawdza blokadę konta i format kwoty, po czym otwiera transakcję. Repozytoria wykonują:
+
+   ```sql
+   BEGIN;
+   SELECT ... FROM auctions WHERE id = :id FOR UPDATE;          -- blokada wiersza aukcji
+   SELECT clock_timestamp();                                    -- czas serwera po uzyskaniu blokady
+   SELECT ... FROM bids WHERE auction_id = :auction_id
+       ORDER BY amount DESC, id ASC LIMIT 1;                    -- obecny prowadzący
+   INSERT INTO bids (auction_id, user_id, amount) VALUES (:auction_id, :user_id, :amount) RETURNING ...;
+   UPDATE auctions SET ends_at = ends_at + ... WHERE id = :id;  -- tylko w ostatnich 30 s (anti-sniping)
+   INSERT INTO notifications (user_id, auction_id, type) VALUES (:user_id, :auction_id, 'outbid');
+   COMMIT;
+   ```
+
+   W skrócie pominięte są dwa zapytania pomocnicze z tej samej transakcji: sprawdzenie, czy kupujący nie jest
+   właścicielem aukcji, i oznaczenie jego starego powiadomienia `outbid` dla tej aukcji jako przeczytanego.
+   Złamana reguła (aukcja nieaktywna, już prowadzisz, za niska kwota) kończy się `ROLLBACK` i JSON 409 lub 422.
+5. Kontroler odpowiada 201 z nowym stanem aukcji (cena z widoku `auction_summary`), a po wysłaniu odpowiedzi
+   `OutbidNotifier` wysyła e-mail do przebitego.
+6. Inne przeglądarki widzą nową cenę przy następnym odpytaniu `GET /api/auctions/42/state` (co 3 s).
 
 ## Routing i API
 
@@ -657,9 +707,16 @@ Otwarte pola mają decyzje: E1 i D3 zamknie T-099 (lokalny HTTPS) oraz T-057 (Ca
 
 ## Zasady developmentu
 
-- Branch dla każdej funkcji.
-- Małe, logiczne commity.
-- Sekrety wyłącznie w .env.
+- Każde zadanie z tablicy zadań (`T-NNN`) na własnej gałęzi: `feature/T-…`, `fix/T-…`, `docs/T-…`, `test/T-…`,
+  `refactor/T-…`, `chore/T-…`; nigdy bezpośrednio na `main`.
+- Małe, logiczne commity po angielsku z prefiksem i numerem zadania, np. `feat: add bid repository (T-016)`.
+- Zmiany trafiają do `main` przez Pull Request scalany opcją „Create a merge commit” (bez squash i bez
+  `push --force`); PR ma opis, kroki „Jak sprawdzić” i listę rzeczy niesprawdzonych.
+- Przed PR: `php -l` zmienionych plików, testy PHPUnit, sprawdzenie w przeglądarce przypadku poprawnego,
+  błędnego i nieistniejącej trasy oraz logów `docker compose logs`.
+- Sekrety wyłącznie w `.env` (poza repozytorium); nowe zmienne opisane w `.env.example`.
+- Backend wyłącznie obiektowy, bez zewnętrznych bibliotek PHP (Composer tylko do autoloadu i PHPUnit);
+  kolory i odstępy tylko jako zmienne CSS.
 
 ## Raport WCAG
 
@@ -707,6 +764,20 @@ Lighthouse, widoków mobilnych, widoków `/my-bids`, `/notifications`, `/auction
 czytnikiem ekranu oraz pełnej ręcznej kontroli kontrastu pól formularza i tekstu pomocniczego (axe oznaczył część
 elementów jako „do oceny"; poza opisanymi wyżej nie było takich przypadków). Wynik axe nie zastępuje testów
 z technologiami asystującymi.
+
+## Zrzuty ekranu
+
+Do uzupełnienia w T-056: co najmniej 5 zrzutów wersji web i 5 wersji mobilnej z działającej aplikacji
+(w katalogu `readme-assets/`). Do tego czasu jedyne zrzuty realnej aplikacji to zrzuty z audytu WCAG
+(wersja web, motyw jasny i ciemny) w [`readme-assets/wcag/`](readme-assets/wcag/), podlinkowane w
+[raporcie WCAG](#raport-wcag).
+
+## Wdrożenie
+
+Do uzupełnienia w T-057 (konfiguracja produkcyjna) i T-058 (wdrożenie na serwer): aplikacja nie ma jeszcze
+publicznego adresu ani pliku konfiguracji produkcyjnej. Plan zgodny z laboratorium „Deploy”: osobny plik
+Compose dla produkcji z Caddy (automatyczny HTTPS i przekierowanie z HTTP), baza bez publicznego portu,
+konfiguracja wyłącznie ze zmiennych środowiskowych. Link i opis trafią tutaj po wdrożeniu.
 
 ## Autorzy
 
