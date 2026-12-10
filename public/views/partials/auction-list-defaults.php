@@ -3,25 +3,12 @@
  * Zmienne bloku listy aukcji (docs/api.md 1.8 i 2.2).
  * Z kontrolera (T-028): $auctionCards (list<AuctionSummary>), $brandOptions (list<Brand>),
  * $filters (q, brand, priceMax, sort), $page, $pages, $total; opcjonalnie $perPage (domyslnie 12) i $now.
- * Gdy kontroler nie przekazal $auctionCards, uzywana jest MAKIETA z mock-auctions.php (T-009)
- * i ustawiane jest $isMock.
- * Ustawia: $auctions, $brands, $filters, $page, $pages, $total, $perPage, $isMock.
+ * Ustawia: $auctions, $brands, $filters, $page, $pages, $total, $perPage.
  */
-$isMock = false;
 // Nazwy zmiennych z AuctionController/DefaultController (T-028): $auctionCards i $brandOptions.
 if (isset($auctionCards)) {
     $auctions = $auctionCards;
     $brands = $brandOptions ?? [];
-}
-if (!isset($auctions)) {
-    $mock = require __DIR__ . '/mock-auctions.php';
-    $auctions = $mock['auctions'];
-    $brands = $mock['brands'];
-    $filters = array_merge($mock['filters'], $filters ?? []);
-    $page = $page ?? $mock['page'];
-    $pages = $mock['pages'];
-    $total = $mock['total'];
-    $isMock = true;
 }
 
 // Marki jako slug => nazwa (kontroler moze podac tez liste obiektow Brand).

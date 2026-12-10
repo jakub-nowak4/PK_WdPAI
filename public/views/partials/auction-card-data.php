@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Dane karty aukcji do wyswietlenia (tylko prezentacja: formatowanie i tlumaczenie etykiet).
- * Przyjmuje App\Model\AuctionSummary (docs/api.md 1.8) albo tablice z mock-auctions.php (MAKIETA).
+ * Przyjmuje App\Model\AuctionSummary (docs/api.md 1.8).
  * Pola bez odpowiednika w bazie (stan pojazdu, naped) zwracaja null i karta ich nie pokazuje.
  */
 

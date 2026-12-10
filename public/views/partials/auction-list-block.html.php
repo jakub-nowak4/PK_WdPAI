@@ -3,7 +3,6 @@
  * Blok listy aukcji: filtry, siatka kart i paginacja (wspolny dla / i /auctions).
  * @var callable $t
  * @var callable $e
- * @var bool $isMock
  * @var array<int,array<string,mixed>> $auctions
  * @var array<string,string> $brands
  * @var array<string,string> $filters
@@ -12,9 +11,6 @@
  * @var int $total
  */
 ?>
-<?php if ($isMock): ?>
-    <p class="alert alert--info" role="note"><?= $e($t('common.mock_notice', 'MAKIETA: dane przykładowe, nie pochodzą z bazy.')) ?></p>
-<?php endif; ?>
 
 <div class="auction-list-layout">
     <aside aria-label="<?= $e($t('filters.title', 'Filtry')) ?>">
