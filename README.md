@@ -4,6 +4,19 @@ Platforma aukcji samochodów sprowadzanych z zagranicy, z ceną i czasem do koń
 Projekt indywidualny z przedmiotu Projektowanie Aplikacji Internetowych (Politechnika Krakowska):
 PHP 8.3 bez frameworka, własny MVC, PostgreSQL, Docker Compose.
 
+## Dokumentacja
+
+- W tym pliku: [problem](#problem), [funkcje](#funkcje), [szybki start](#szybki-start),
+  [konfiguracja](#konfiguracja-env), [usługi Docker](#usługi-docker-compose), [baza danych](#baza-danych-import-i-reset),
+  [konta demo](#konta-demo), [CRON](#cron-zamykanie-aukcji), [poczta](#poczta-e-mail), [architektura](#architektura),
+  [routing i API](#routing-i-api), [ERD](#model-danych-erd), [testy](#testy), [Security Bingo](#security-bingo),
+  [raport WCAG](#raport-wcag), [zrzuty ekranu](#zrzuty-ekranu), [wdrożenie](#wdrożenie).
+- Opis dla agentów AI i konwencje kodu: [`AGENTS.md`](AGENTS.md).
+- Schemat bazy i dane demo: [`docker/db/01-schema.sql`](docker/db/01-schema.sql), [`docker/db/02-demo-data.sql`](docker/db/02-demo-data.sql).
+- Dokumentacja użytych narzędzi: [PHP](https://www.php.net/manual/pl/), [PostgreSQL](https://www.postgresql.org/docs/),
+  [Docker Compose](https://docs.docker.com/compose/), [Mailpit](https://mailpit.axllent.org/docs/),
+  [PHPUnit](https://docs.phpunit.de/), [Mermaid `erDiagram`](https://mermaid.js.org/syntax/entityRelationshipDiagram.html).
+
 ## Problem
 
 Kupujący auta sprowadzane z zagranicy muszą dziś śledzić oferty na wielu stronach i licytować bez pewności,
@@ -19,6 +32,18 @@ W serwisie są trzy role zapisane w bazie:
 - **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm.
 
 Gość może przeglądać aukcje, ale żeby licytować, musi się zalogować.
+
+Odpowiedzi na pytania z laboratorium „Wstęp”:
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Jaki problem rozwiązuje? | Licytowanie aut sprowadzanych z zagranicy bez pewności, że widzi się aktualną cenę i rzeczywisty czas do końca. |
+| Dla kogo? | Dla osób prywatnych kupujących auto oraz dla firm, które sprowadzają i sprzedają auta. |
+| Jak ludzie radzą sobie dziś? | Śledzą oferty na wielu stronach i licytują bez pewności, że widzą aktualną cenę. |
+| Dlaczego MotoBid jest lepszy? | Aukcje są w jednym miejscu, sprzedają tylko firmy zatwierdzone przez administratora, cena i czas odświeżają się same, przebity dostaje powiadomienie i e-mail, a o wyniku decyduje serwer, nie przeglądarka. |
+| Jak działa? | Firma (po zatwierdzeniu) dodaje aukcję ze zdjęciami. Kupujący licytują na stronie aukcji: oferta idzie przez Fetch API, stan odświeża się co 3 s. Oferta w ostatnich 30 s przedłuża aukcję. CRON co minutę zamyka aukcje po czasie, ustala zwycięzcę i wysyła e-mail „Wygrałeś”. |
+| Jakie technologie? | PHP 8.3 (własny MVC), PostgreSQL, Nginx, JavaScript (Fetch API), Docker Compose, Mailpit, CRON; szczegóły w [Tech stack](#tech-stack). |
+| Jakie zagrożenia i jak je ograniczamy? | Dwie równoczesne oferty: transakcja z `SELECT ... FOR UPDATE` i `UNIQUE (auction_id, amount)`. Zmiana czasu w przeglądarce: koniec aukcji liczy baza. Podbijanie w ostatniej sekundzie: anti-sniping. Fałszywy sprzedawca: firma działa dopiero po zatwierdzeniu, administrator może zablokować konto. Złośliwy plik: kontrola rzeczywistego MIME i losowa nazwa. Przejęcie konta: bcrypt, limit prób logowania, regeneracja sesji, CSRF. Wstrzykiwanie SQL i XSS: zapytania parametryzowane i escapowanie w widokach. Szczegóły: [Security Bingo](#security-bingo). |
 
 ## Funkcje
 
@@ -59,6 +84,9 @@ Stan na gałęzi `main`.
 
 ## Szybki start
 
+Wymagania: Git i Docker z Docker Compose v2 (`docker compose`). PHP, Composer ani PostgreSQL na hoście nie są potrzebne,
+wszystko działa w kontenerach.
+
 ```bash
 git clone https://github.com/jakub-nowak4/PK_WdPAI.git
 cd PK_WdPAI
@@ -88,11 +116,56 @@ projektu (katalogu lub opcji `-p`). Po tej zmianie stary wolumen `app` przestaje
 a nowy startuje pusty, więc wykonają się `01-schema.sql` i `02-demo-data.sql`. Stary wolumen
 można usunąć ręcznie (`docker volume rm app`) po sprawdzeniu, że nie jest już potrzebny.
 
-## Konta demo
+## Konfiguracja (.env)
 
-Schemat (`docker/db/01-schema.sql`) i dane demo (`docker/db/02-demo-data.sql`) ładują się
-automatycznie przy pierwszym starcie pustego wolumenu bazy. Dane są fikcyjne (adresy `@example.com`).
-Aby wczytać je od nowa: `docker compose down -v`, potem `docker compose up --build -d`.
+Konfiguracja jest w zmiennych środowiskowych: `docker-compose.yaml` przekazuje je kontenerom, a `config.php`
+czyta je przez `getenv()`. Plik `.env` nie jest w repozytorium; szablon z bezpiecznymi wartościami to `.env.example`.
+Przed pierwszym uruchomieniem zmień hasła `change-me`.
+
+| Zmienna | Domyślnie (`.env.example`) | Znaczenie |
+|---|---|---|
+| `APP_ENV` | `development` | nazwa środowiska; `config.php` ją odczytuje, ale dziś żadna część aplikacji od niej nie zależy |
+| `APP_URL` | `http://localhost:8080` | adres aplikacji używany w linkach w e-mailach |
+| `APP_PORT` | `8080` | port Nginx na hoście |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `app`, `app`, `change-me` | baza, użytkownik i hasło PostgreSQL |
+| `POSTGRES_PORT` | `5433` | port bazy na hoście (np. dla pgAdmin lub `psql` z hosta) |
+| `DB_HOST`, `DB_PORT` | `db`, `5432` | połączenie z kontenera `php` po nazwie usługi w sieci Dockera |
+| `SMTP_HOST`, `SMTP_PORT` | `mailpit`, `1025` | serwer SMTP (lokalnie Mailpit) |
+| `SMTP_FROM`, `SMTP_FROM_NAME` | `no-reply@motobid.local`, `MotoBid` | nadawca e-maili |
+| `SMTP_USER`, `SMTP_PASSWORD` | puste | zarezerwowane; Mailpit nie wymaga logowania, `MailService` ich nie używa |
+| `MAILPIT_PORT` | `8025` | panel Mailpit na hoście |
+| `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD`, `PGADMIN_PORT` | `admin@example.com`, `change-me`, `5050` | logowanie do pgAdmin i jego port |
+
+## Usługi Docker Compose
+
+| Usługa | Obraz | Rola | Port na hoście |
+|---|---|---|---|
+| `server` | `docker/nginx/Dockerfile` | Nginx, document root `public/`, PHP tylko przez `index.php`, nagłówki bezpieczeństwa | `APP_PORT` → 80 |
+| `php` | `docker/php/Dockerfile` (`php:8.3-fpm-alpine`) | PHP-FPM 8.3 z `pdo_pgsql`, `gd`, `zip`, `bcmath`, `opcache` i Composerem | – |
+| `cron` | `docker/php/Dockerfile` | ten sam kod co `php`, zamiast PHP-FPM BusyBox `crond` z `docker/cron/crontab` | – |
+| `db` | `docker/db/Dockerfile` (`postgres:18`) | PostgreSQL; skrypty z `docker/db/` wykonują się przy pierwszym starcie | `POSTGRES_PORT` → 5432 |
+| `mailpit` | `axllent/mailpit:v1.22.3` | lokalny serwer SMTP i podgląd poczty | `MAILPIT_PORT` → 8025 |
+| `pgadmin-wdpai` | `dpage/pgadmin4:9.4` | podgląd bazy | `PGADMIN_PORT` → 80 |
+
+Kontenery rozmawiają po nazwach usług we wspólnej sieci `app-network` (`db:5432`, `mailpit:1025`, `php:9000`).
+`php` i `cron` startują dopiero, gdy `db` przejdzie `healthcheck` (`pg_isready`). Kod jest montowany z katalogu
+projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają do `public/uploads/` (poza repozytorium).
+
+## Baza danych: import i reset
+
+Schemat (`docker/db/01-schema.sql`: tabele, klucze, `CHECK`, indeksy, widok `auction_summary`, słownik marek)
+i dane demo (`docker/db/02-demo-data.sql`) to aktualny eksport `.sql`. PostgreSQL wykonuje je automatycznie
+(w kolejności nazw) przy pierwszym starcie pustego wolumenu. Dane demo są fikcyjne (adresy `@example.com`).
+
+```bash
+# Wczytanie od nowa (kasuje wszystkie dane bazy, także konta założone ręcznie):
+docker compose down -v
+docker compose up --build -d
+# Podgląd bazy z wiersza poleceń:
+docker compose exec db psql -U app -d app -c "\dt"
+```
+
+## Konta demo
 
 | E-mail | Rola | Hasło | Uwagi |
 |---|---|---|---|
