@@ -423,6 +423,15 @@ Aktualnej ceny nie przechowujemy: widok `auction_summary` liczy ją z najwyższe
 razem z liczbą ofert, prowadzącym, minimalną kolejną ofertą i okładką. Z widoku korzystają lista, szczegóły
 aukcji i panel firmy.
 
+## Testy
+
+Testy jednostkowe (PHPUnit, `tests/`) działają bez bazy danych, na atrapach i czystych klasach
+(dotąd: router `App\Routing`, `App\Model\Money`). Po `composer install` uruchom:
+
+```bash
+docker compose run --rm --no-deps php vendor/bin/phpunit
+```
+
 ## Zasady developmentu
 
 - Branch dla każdej funkcji.

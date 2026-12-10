@@ -3,6 +3,7 @@
 .vscode/
 .DS_Store
 /vendor/
+/.phpunit.result.cache
 /.composer-install.lock
 node_modules/
 docker/data/
