@@ -3,7 +3,7 @@
  * Szczegoly aukcji (ekran 03), dane z bazy (T-029/T-030).
  * Zmienne od kontrolera: $auctionId, $auctionSummary (App\Model\AuctionSummary), $images (list<AuctionImage>),
  * $recentBids (list<PublicBid>), $auctionStatus (App\Model\AuctionStatus), $secondsLeft (int), $serverTime
- * (DateTimeImmutable); opcjonalnie $previewState (MAKIETA ekranow 04-07, ?state=), $currentUser, $csrfToken, $t, $e.
+ * (DateTimeImmutable); opcjonalnie $currentUser, $csrfToken, $t, $e.
  * Z obiektow powstaje tablica $auction w ksztalcie oczekiwanym przez partiale (kwoty w pelnych zlotych).
  */
 $e = $e ?? static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -96,43 +96,6 @@ $auction = [
     )),
     'viewerStatus' => $viewerStatus,
 ];
-$isPreview = isset($previewState) && $previewState !== null;
-$previewState = $previewState ?? null;
-$bidError = null;
-if ($isPreview && $previewState === 'leading') {
-    // MAKIETA (ekran 05): kupujacy prowadzi po zlozeniu oferty 90 000 zł.
-    $auction['price'] = 90000;
-    $auction['minNextBid'] = 90500;
-    $auction['bidCount'] = 15;
-    $auction['viewerStatus'] = 'leading';
-    array_unshift($bids, ['bidder' => '', 'isYou' => true, 'amount' => 90000, 'diff' => 500, 'when' => 'przed chwilą', 'badge' => 'leader']);
-} elseif ($isPreview && $previewState === 'outbid') {
-    // MAKIETA (ekran 07): kupujacy zostal przebity; jego najwyzsza oferta to 90 000 zł.
-    $auction['price'] = 92000;
-    $auction['minNextBid'] = 92500;
-    $auction['bidCount'] = 16;
-    $auction['viewerStatus'] = 'outbid';
-    $auction['viewerBid'] = 90000;
-    $bids = [
-        ['bidder' => 'Licytujący ***482', 'isYou' => false, 'amount' => 92000, 'diff' => 2000, 'when' => 'przed chwilą', 'badge' => 'leader'],
-        ['bidder' => '', 'isYou' => true, 'amount' => 90000, 'diff' => 500, 'when' => '10 min temu', 'badge' => 'outbid'],
-        ['bidder' => 'Licytujący 3', 'isYou' => false, 'amount' => 89500, 'diff' => 500, 'when' => '12 min temu'],
-    ];
-} elseif ($isPreview && $previewState === 'error') {
-    // MAKIETA (ekran 06): oferta za niska, kupujacy zostal przebity.
-    $auction['price'] = 92000;
-    $auction['minNextBid'] = 92500;
-    $auction['bidCount'] = 16;
-    $auction['viewerStatus'] = 'outbid';
-    $bids = [
-        ['bidder' => 'Licytujący ***482', 'isYou' => false, 'amount' => 92000, 'diff' => 2000, 'when' => 'przed chwilą', 'badge' => 'leader'],
-        ['bidder' => '', 'isYou' => true, 'amount' => 90000, 'diff' => 500, 'when' => '10 min temu', 'badge' => 'outbid'],
-    ];
-    $bidError = [
-        'title' => $t('bids.error_title', 'Nie udało się złożyć oferty'),
-        'text' => $t('bids.error_too_low', 'Wprowadzona kwota oferty jest zbyt niska w stosunku do aktualnej najwyższej licytacji.'),
-    ];
-}
 $money = static fn (int|float $amount): string => number_format((int) $amount, 0, ",", "\u{00A0}") . "\u{00A0}zł";
 $specLabels = [
     'year' => $t('auction.year', 'Rok produkcji'),
@@ -151,45 +114,18 @@ $specLabels = [
         </ol>
     </nav>
 
-    <?php if ($isPreview): ?>
-        <p class="alert alert--info" role="note"><?= $e($t('common.mock_notice', 'MAKIETA: komunikat podglądu, nie pochodzi z oferty.')) ?></p>
-    <?php endif; ?>
-
-    <?php if ($isPreview && $previewState === 'leading'): ?>
-        <section class="alert alert--success bid-banner" role="status" aria-labelledby="bid-banner-title">
-            <h2 class="bid-banner__title" id="bid-banner-title"><?= $e($t('bids.success_title', 'Twoja oferta')) ?> <?= $e($money($auction['price'])) ?> <?= $e($t('bids.success_is_highest', 'jest najwyższa!')) ?></h2>
-            <p class="bid-banner__text"><?= $e($t('bids.success_text', 'Jesteś obecnie liderem licytacji. Otrzymasz powiadomienie w razie przebicia.')) ?></p>
-            <p class="status-label status-label--leading"><?= $e($t('bids.leading_label', 'Prowadzisz')) ?></p>
-        </section>
-    <?php elseif ($isPreview && $previewState === 'outbid'): ?>
-        <section class="alert alert--danger bid-banner" role="alert" aria-labelledby="bid-banner-title">
-            <h2 class="bid-banner__title" id="bid-banner-title"><?= $e($t('bids.outbid_title', 'Zostałeś przebity')) ?></h2>
-            <p class="bid-banner__text"><?= $e($t('bids.current_offer', 'Aktualna oferta')) ?> <?= $e($money($auction['price'])) ?>, <?= $e($t('bids.your_offer', 'Twoja oferta')) ?> <?= $e($money($auction['viewerBid'])) ?>.</p>
-            <p class="bid-banner__text"><?= $e($t('bids.outbid_text', 'Inny licytant złożył wyższą ofertę. Podbij, aby odzyskać prowadzenie!')) ?></p>
-            <a class="button button--accent" href="#bid-amount"><?= $e($t('bids.outbid_cta', 'Przebij ofertę')) ?></a>
-        </section>
-    <?php elseif ($bidError !== null): ?>
-        <section class="alert alert--danger bid-banner" role="alert" data-dismissible>
-            <h2 class="bid-banner__title"><?= $e($bidError['title']) ?></h2>
-            <p class="bid-banner__text"><?= $e($bidError['text']) ?></p>
-            <button class="button button--icon" type="button" data-dismiss aria-label="<?= $e($t('common.close', 'Zamknij')) ?>">×</button>
-        </section>
-    <?php endif; ?>
-
-    <?php if (!$isPreview): ?>
-        <?php // Banery wyniku oferty (ekrany 05 i 06) wypelnia public/js/bidding/banner.js po odpowiedzi API. ?>
-        <section class="alert alert--success bid-banner" role="status" data-bid-banner="success" hidden>
-            <h2 class="bid-banner__title" data-banner-title></h2>
-            <p class="bid-banner__text"><?= $e($t('bids.success_text', 'Jesteś obecnie liderem licytacji. Otrzymasz powiadomienie w razie przebicia.')) ?></p>
-            <p class="bid-banner__text" data-banner-extended hidden><?= $e($t('bids.extended', 'Aukcja przedłużona o 30 s')) ?></p>
-            <p class="status-label status-label--leading"><?= $e($t('bids.leading_label', 'Prowadzisz')) ?></p>
-        </section>
-        <section class="alert alert--danger bid-banner" data-bid-banner="error" hidden>
-            <h2 class="bid-banner__title"><?= $e($t('bids.error_title', 'Nie udało się złożyć oferty')) ?></h2>
-            <p class="bid-banner__text" data-banner-text></p>
-            <button class="button button--icon" type="button" data-banner-dismiss aria-label="<?= $e($t('common.close', 'Zamknij')) ?>">×</button>
-        </section>
-    <?php endif; ?>
+    <?php // Banery wyniku oferty (ekrany 05 i 06) wypelnia public/js/bidding/banner.js po odpowiedzi API. ?>
+    <section class="alert alert--success bid-banner" role="status" data-bid-banner="success" hidden>
+        <h2 class="bid-banner__title" data-banner-title></h2>
+        <p class="bid-banner__text"><?= $e($t('bids.success_text', 'Jesteś obecnie liderem licytacji. Otrzymasz powiadomienie w razie przebicia.')) ?></p>
+        <p class="bid-banner__text" data-banner-extended hidden><?= $e($t('bids.extended', 'Aukcja przedłużona o 30 s')) ?></p>
+        <p class="status-label status-label--leading"><?= $e($t('bids.leading_label', 'Prowadzisz')) ?></p>
+    </section>
+    <section class="alert alert--danger bid-banner" data-bid-banner="error" hidden>
+        <h2 class="bid-banner__title"><?= $e($t('bids.error_title', 'Nie udało się złożyć oferty')) ?></h2>
+        <p class="bid-banner__text" data-banner-text></p>
+        <button class="button button--icon" type="button" data-banner-dismiss aria-label="<?= $e($t('common.close', 'Zamknij')) ?>">×</button>
+    </section>
 
     <div class="auction-detail">
         <div class="auction-detail__main">
@@ -272,14 +208,7 @@ $specLabels = [
     </div>
 
     <?php require __DIR__ . '/../partials/bid-confirm-dialog.html.php'; ?>
-    <?php if (!$isPreview && $status !== 'ended'): ?>
+    <?php if ($status !== 'ended'): ?>
         <script type="module" src="/js/live-bidding.js"></script>
-    <?php endif; ?>
-    <?php if ($isPreview && $previewState === 'confirm'): ?>
-        <script type="module" src="/js/bid-preview.js"></script>
-    <?php endif; ?>
-    <?php if ($bidError !== null): ?>
-        <script type="module" src="/js/dismiss.js"></script>
-        <script type="module" src="/js/clear-amount.js"></script>
     <?php endif; ?>
 </main>

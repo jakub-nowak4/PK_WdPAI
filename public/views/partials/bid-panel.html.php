@@ -29,7 +29,7 @@ $modifier = match (true) {
     $viewerStatus === 'outbid' => ' bid-panel--outbid',
     default => '',
 };
-// MAKIETA (ekran 06): $bidError ustawia show.html.php; pole kwoty dostaje aria-invalid i komunikat.
+// $bidError (opcjonalny): pole kwoty dostaje aria-invalid i komunikat.
 $bidError = $bidError ?? null;
 $hasError = $bidError !== null && $panelState === 'buyer';
 $isLeading = $viewerStatus === 'leading' && $panelState === 'buyer';
