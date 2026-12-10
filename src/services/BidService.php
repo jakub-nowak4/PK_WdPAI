@@ -26,9 +26,9 @@ Granice kwoty są stałymi modelu Money; kontroler ich nie powtarza (docs/api.md
 */
 final class BidService
 {
-    // Oferta przyjęta, gdy do końca zostało nie więcej niż tyle sekund, przedłuża aukcję o EXTEND_SECONDS.
-    public const EXTEND_WINDOW_SECONDS = 30;
-    public const EXTEND_SECONDS = 30;
+    // Stałe anti-snipingu mieszkają w BidRules; tu zostają jako publiczne aliasy (BidApiController czyta EXTEND_SECONDS).
+    public const EXTEND_WINDOW_SECONDS = BidRules::EXTEND_WINDOW_SECONDS;
+    public const EXTEND_SECONDS = BidRules::EXTEND_SECONDS;
 
     // $pdo to to samo połączenie, na którym działają repozytoria: transakcję prowadzi serwis (docs/api.md 1.8).
     public function __construct(
@@ -38,6 +38,7 @@ final class BidService
         private readonly NotificationRepository $notifications,
         private readonly \PDO $pdo,
         private readonly Translator $translator,
+        private readonly BidRules $rules = new BidRules(),
     ) {
     }
 
@@ -119,9 +120,9 @@ final class BidService
         $this->notifications->markOutbidReadForAuction($bidder->getId(), $auctionId);
 
         // Anti-sniping liczy od końca zapisanego w bazie i czasu bazy, nie przeglądarki.
-        $extended = $auction->getEndsAt() <= $now->modify('+' . self::EXTEND_WINDOW_SECONDS . ' seconds');
+        $extended = $this->rules->shouldExtend($auction->getEndsAt(), $now);
         $endsAt = $extended
-            ? $this->auctions->extendEndsAt($auctionId, self::EXTEND_SECONDS)
+            ? $this->auctions->extendEndsAt($auctionId, BidRules::EXTEND_SECONDS)
             : $auction->getEndsAt();
 
         // Przebity prowadzący dostaje powiadomienie w tej samej transakcji (docs/api.md 3.2). Prowadzący różny od
@@ -139,13 +140,13 @@ final class BidService
     // Oferta, po której następna minimalna wyszłaby poza zakres, jest więc odrzucana (422 amount_invalid).
     private function assertAmountNotTooHigh(Auction $auction, Money $amount): void
     {
-        $maxGrosze = Money::MAX_GROSZE - $auction->getMinIncrement()->grosze();
+        $maxGrosze = $this->rules->maxAllowed($auction);
 
         if ($amount->grosze() <= $maxGrosze) {
             return;
         }
 
-        $max = new Money(max(0, $maxGrosze));
+        $max = new Money($maxGrosze);
 
         throw new BidException(
             422,
@@ -157,17 +158,14 @@ final class BidService
     // Pierwsza oferta musi osiągnąć cenę wywoławczą, kolejne: cena prowadzącego + minimalny krok (reguła 2).
     private function assertAmountEnough(Auction $auction, ?Bid $leading, Money $amount): void
     {
-        $minGrosze = $leading === null
-            ? $auction->getStartingPrice()->grosze()
-            : $leading->getAmount()->grosze() + $auction->getMinIncrement()->grosze();
+        $minGrosze = $this->rules->minNextBid($auction, $leading);
 
         if ($amount->grosze() >= $minGrosze) {
             return;
         }
 
-        // Gdy lider jest blisko MAX_GROSZE minimum może wyjść poza zakres Money (nikt już nie przebije lidera);
-        // do odpowiedzi bierzemy wtedy górną granicę.
-        $min = new Money(min($minGrosze, Money::MAX_GROSZE));
+        // minNextBid() obcina wynik do MAX_GROSZE, więc Money zawsze da się zbudować.
+        $min = new Money($minGrosze);
 
         throw new BidException(
             422,
