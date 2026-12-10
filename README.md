@@ -38,11 +38,12 @@ Stan na gałęzi `main`.
 | Panel administratora | lista firm według statusu, zatwierdzanie i odrzucanie (decyzja w transakcji, ponowna decyzja: 409) | działa |
 | CRON | co minutę zamyka aukcje po czasie, ustala zwycięzcę, tworzy powiadomienia i wysyła e-mail „Wygrałeś” (opis niżej) | działa |
 | Język | przełącznik PL/EN, teksty i komunikaty walidacji z `lang/pl.php` i `lang/en.php` | działa |
-| Motyw | przełącznik jasny/ciemny (`data-theme` na `<html>`, zapis w `localStorage`, skrypt w `<head>` bez migania) | działa; opcja „systemowy” w toku (T-091) |
+| Motyw | przełącznik jasny / ciemny / systemowy (`data-theme` na `<html>`, zapis w `localStorage`, „systemowy” idzie za `prefers-color-scheme`, skrypt w `<head>` bez migania) | działa |
 | Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
-| Zarządzanie kontami | administrator blokuje i usuwa konta przez Fetch API (`/admin/users`, `PATCH`/`DELETE /api/users/{id}`) | w toku (T-093–T-097) |
+| Zarządzanie kontami | administrator na `/admin/users` blokuje i usuwa konta przez Fetch API (`GET /api/users`, `PATCH /api/users/{id}/block`, `DELETE /api/users/{id}`); usunąć można tylko konto bez historii, konta administratorów są chronione | działa |
 | Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) w toku |
-| Jakość i wdrożenie | testy jednostkowe (PHPUnit), raport WCAG, zrzuty ekranu, wdrożenie na serwer | w toku |
+| Testy i dostępność | 170 testów jednostkowych PHPUnit, scenariusze bezpieczeństwa `curl`, raport WCAG (axe-core) | działa (sekcje [Testy](#testy) i [Raport WCAG](#raport-wcag)) |
+| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | w toku (T-056, T-057, T-058) |
 
 ## Tech stack
 
@@ -192,14 +193,15 @@ kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
 | Warstwa | Katalog | Namespace | Odpowiedzialność |
 |---|---|---|---|
 | Front controller | `public/index.php` | – | sesja (HttpOnly, SameSite=Lax), składanie zależności, rejestracja tras, obsługa wyjątków |
-| Router | `src/Routing.php` | `App` | metoda HTTP + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
+| Router | `src/Routing.php` | `App` | `GET`, `POST`, `PATCH`, `DELETE` + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
 | Żądanie | `src/Request.php` | `App` | niezmienny obiekt żądania: query, POST, pliki, nagłówki, ciasteczka, ciało JSON |
 | Kontrolery | `src/controllers/` | `App\Controller` | wejście, logowanie i rola (401/403), CSRF, wywołanie serwisu, widok lub JSON |
-| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `AuctionCloser`), poczta, upload, tłumaczenia |
-| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele |
+| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `UserAdminService`, `AuctionCloser`), czyste reguły oferty bez bazy (`BidRules`: minimalna i maksymalna kwota, anti-sniping), poczta, upload, tłumaczenia |
+| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele; `LoginAttemptRepository` dla limitu prób logowania |
 | Modele | `src/models/` | `App\Model` | encje, value objecty (`Money`) i enumy (`Role`, `AuctionStatus`), bez SQL |
-| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (422), `BidException`, `MailException` |
-| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`) |
+| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (409/422), `BidException`, `UserAdminException`, `TooManyAttemptsException` (429), `AccountBlockedException`, `InvalidCredentialsException`, `MailException` |
+| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`), wspólne formatowanie treści e-maili (`MailText`) |
+| Testy | `tests/` | `App\Tests` | testy jednostkowe PHPUnit bez bazy; atrapy i fabryki modeli w `tests/Support/` |
 | Połączenie i konfiguracja | `src/Database.php`, `config.php` | `App` | jedno leniwe połączenie PDO; ustawienia ze zmiennych środowiskowych |
 | Widoki | `public/views/` | – | szablony `*.html.php` wstawiane do `layout.html.php`, wspólne części w `partials/` |
 | Style i skrypty | `public/css/`, `public/js/` | – | tokeny motywu w zmiennych CSS; moduły licytacji w `public/js/bidding/` |
@@ -211,13 +213,14 @@ Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny sz
 
 ## Routing i API
 
-Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `$routing->post(...)`); nazwy kontrolera
-nigdy nie bierzemy z adresu. Router obsługuje `GET` i `POST` i dopasowuje ścieżkę w dwóch krokach:
-najpierw kształt (każdy `{parametr}` to jeden segment, wyrażenie regularne budowane z wzorca trasy),
-potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$` i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL).
-Trasy statyczne są rejestrowane przed trasami z parametrem. Każdy `POST` wymaga tokenu CSRF
-(pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API), a po sukcesie przekierowuje
-kodem 303 (Post/Redirect/Get).
+Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `post(...)`, `patch(...)`, `delete(...)`);
+nazwy kontrolera nigdy nie bierzemy z adresu. Router obsługuje `GET`, `POST`, `PATCH` i `DELETE` (dwie ostatnie
+tylko w API `/api/users`) i dopasowuje ścieżkę w dwóch krokach: najpierw kształt (każdy `{parametr}` to jeden
+segment, wyrażenie regularne budowane z wzorca trasy), potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$`
+i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL). Metoda niezarejestrowana dla ścieżki daje 404.
+Trasy statyczne są rejestrowane przed trasami z parametrem. Każde żądanie zmieniające stan (`POST`, `PATCH`,
+`DELETE`) wymaga tokenu CSRF (pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API);
+formularz HTML po sukcesie przekierowuje kodem 303 (Post/Redirect/Get).
 
 ### Kody błędów
 
@@ -225,10 +228,11 @@ kodem 303 (Post/Redirect/Get).
 |---|---|---|
 | 400 | zły format parametru ścieżki lub query, niepoprawny UTF-8 albo JSON, nieobsługiwany język | `/auctions/abc`, `/auctions/0`, `/auctions/007`, `/auctions?sort=cheap` |
 | 401 | brak zalogowania; w HTML przekierowanie 303 na `/login`, w API JSON `login_required`; nieudane logowanie to formularz z kodem 401 | `/my-bids` jako gość, `POST /api/auctions/1/bids` bez sesji |
-| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
+| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami, konto zablokowane przez administratora | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
 | 404 | nieznany adres, zła metoda dla istniejącej ścieżki albo nieistniejący zasób | `/aukcje`, `/auctions/5/foo`, `GET /logout`, `/auctions/999999` |
-| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail | drugie zatwierdzenie tej samej firmy |
-| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia | oferta poniżej minimalnej |
+| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail, usuwanie konta z historią | drugie zatwierdzenie tej samej firmy |
+| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia, blokada własnego konta lub konta administratora | oferta poniżej minimalnej |
+| 429 | za dużo nieudanych prób logowania (od 4. próby tej samej pary e-mail + IP albo od 20. z jednego IP w ciągu 15 min); formularz z komunikatem i nagłówek `Retry-After` w sekundach | czwarte złe hasło z rzędu dla tego samego konta na `/login` |
 | 500 | nieoczekiwany wyjątek; szczegóły tylko w logu | – |
 
 ### Lista aukcji: parametry query
@@ -254,20 +258,21 @@ Zły format parametru daje 400, pusty parametr oznacza brak filtra, a brak wynik
 | GET | `/auctions` | `AuctionController::index` | publiczny | 200, 400 |
 | GET | `/auctions/{id}` | `AuctionController::show` | publiczny | 200, 400, 404 |
 | GET | `/auctions/{id}/won` | `AuctionController::won` | zwycięzca aukcji | 200, 303, 400, 403, 404 |
-| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422 |
+| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422, 429 |
 | POST | `/logout` | `SecurityController::logout` | zalogowany | 303, 403 |
 | GET, POST | `/register` | `SecurityController::register` | gość | 200, 303, 403, 409, 422 |
 | GET, POST | `/register/company` | `SecurityController::registerCompany` | gość | 200, 303, 403, 409, 422 |
 | GET | `/account/pending` | `AccountController::pending` | firma | 200, 303, 403 |
 | GET | `/my-bids?status=` | `AccountController::myBids` | kupujący | 200, 303, 400, 403 |
-| GET | `/notifications` | `AccountController::notifications` | zalogowany | 200, 303 |
-| POST | `/notifications/read` | `AccountController::readNotifications` | zalogowany | 303, 403 |
+| GET | `/notifications` | `AccountController::notifications` | kupujący, firma | 200, 303, 403 |
+| POST | `/notifications/read` | `AccountController::readNotifications` | kupujący, firma | 303, 403 |
 | GET | `/company` | `CompanyController::index` | firma zatwierdzona | 200, 303, 403 |
 | GET | `/company/auctions/new` | `CompanyController::create` | firma zatwierdzona | 200, 303, 403 |
 | POST | `/company/auctions` | `CompanyController::store` | firma zatwierdzona | 303, 403, 422 |
 | GET | `/company/auctions/{id}/delete` | `CompanyController::confirmDelete` | firma-właściciel | 200, 303, 400, 403, 404 |
 | POST | `/company/auctions/{id}/delete` | `CompanyController::delete` | firma-właściciel | 303, 400, 403, 404 |
 | GET | `/admin?status=` | `AdminController::index` | administrator | 200, 303, 400, 403 |
+| GET | `/admin/users` | `AdminController::users` | administrator | 200, 303, 403 |
 | POST | `/admin/companies/{id}/approve` | `AdminController::approve` | administrator | 303, 400, 403, 404, 409 |
 | POST | `/admin/companies/{id}/reject` | `AdminController::reject` | administrator | 303, 400, 403, 404, 409 |
 | POST | `/language` | `LanguageController::change` | publiczny | 303, 400, 403 |
@@ -281,6 +286,9 @@ Kod 303 na trasach chronionych to przekierowanie gościa na `/login`; na trasach
 |---|---|---|---|---|
 | GET | `/api/auctions/{id}/state` | `BidApiController::state` | publiczny | 200, 400, 404 |
 | POST | `/api/auctions/{id}/bids` | `BidApiController::placeBid` | kupujący | 201, 400, 401, 403, 404, 409, 422 |
+| GET | `/api/users` | `UserApiController::index` | administrator | 200, 401, 403 |
+| PATCH | `/api/users/{id}/block` | `UserApiController::block` | administrator | 200, 400, 401, 403, 404, 422 |
+| DELETE | `/api/users/{id}` | `UserApiController::delete` | administrator | 204, 400, 401, 403, 404, 409, 422 |
 
 `GET /api/auctions/{id}/state` zwraca stan aukcji odpytywany co 3 s (cena, liczba ofert, czas do końca
 liczony przez serwer, ostatnie oferty i stan oglądającego; przykład skrócony):
@@ -311,6 +319,14 @@ Kody błędów oferty: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 
 `forbidden_role` / `own_auction`, 404 `auction_not_found`, 409 `auction_not_active` / `already_leading`,
 422 `amount_invalid` / `bid_too_low`. Nieznana ścieżka `/api/*` daje 404 `not_found` w JSON.
 
+Zarządzanie kontami (`public/js/users.js` na stronie `/admin/users`): `GET /api/users` zwraca
+`{"data": [{"id", "name", "email", "role", "isBlocked", "createdAt"}]}` bez hasła i hasha.
+`PATCH /api/users/{id}/block` przyjmuje `{"isBlocked": true}` albo `false` i odpowiada 200
+`{"data": {"id": 7, "isBlocked": true}}`. `DELETE /api/users/{id}` odpowiada 204 bez ciała; usuwa tylko konto
+bez ofert i bez firmy z aukcjami (transakcja z `SELECT ... FOR UPDATE`, ostatnia linia obrony to `ON DELETE RESTRICT`).
+Kody błędów: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 403 `csrf_invalid` / `forbidden`,
+404 `user_not_found`, 409 `user_has_history`, 422 `own_account` / `admin_account` / `is_blocked_invalid`.
+
 ## Model danych (ERD)
 
 Diagram odpowiada schematowi z `docker/db/01-schema.sql`. Kwoty są w groszach (`BIGINT`), czasy jako `TIMESTAMPTZ`,
@@ -336,6 +352,14 @@ erDiagram
         varchar name "NOT NULL, 2-60"
         varchar role "NOT NULL, BUYER DEALER ADMIN"
         char locale "NOT NULL, pl en"
+        boolean is_blocked "NOT NULL, DEFAULT false"
+        timestamptz created_at "NOT NULL"
+    }
+
+    login_attempts {
+        integer id PK "IDENTITY"
+        char email_hash "NOT NULL, SHA-256 hex, bez FK"
+        inet ip "NOT NULL, REMOTE_ADDR"
         timestamptz created_at "NOT NULL"
     }
 
@@ -418,6 +442,10 @@ erDiagram
 | `auctions` – `bids` (zwycięzca) | 1:1 opcjonalna | złożony `(winning_bid_id, id)` → `bids(id, auction_id)` | RESTRICT: zwycięska oferta musi należeć do tej samej aukcji |
 | `users` – `notifications` | 1:N | `notifications.user_id` | CASCADE: powiadomienia są częścią konta |
 | `auctions` – `notifications` | 1:N | `notifications.auction_id` | CASCADE: powiadomienie o usuniętej aukcji nie ma sensu |
+| `login_attempts` | bez relacji | brak (celowo) | nieudana próba może dotyczyć nieistniejącego konta, więc tabela trzyma tylko skrót SHA-256 e-maila i IP, bez klucza obcego do `users` |
+
+`users.is_blocked` ustawia administrator (`PATCH /api/users/{id}/block`): zablokowane konto nie loguje się,
+traci sesję przy następnym żądaniu i nie może licytować.
 
 Aktualnej ceny nie przechowujemy: widok `auction_summary` liczy ją z najwyższej oferty (albo ceny wywoławczej)
 razem z liczbą ofert, prowadzącym, minimalną kolejną ofertą i okładką. Z widoku korzystają lista, szczegóły
