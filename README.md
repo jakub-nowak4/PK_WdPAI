@@ -484,6 +484,7 @@ Wynik „OK” oznacza, że faktyczny kod i treść odpowiedzi zgadzają się z 
 Czego nie sprawdzono tym zestawem: limitu prób logowania i HTTPS (jeszcze nie istnieją), zachowania przeglądarki
 (przycisk „Wstecz”, wykonanie skryptów w DOM), awarii Mailpit i rejestracji firmy.
 
+## Zasady developmentu
 
 - Branch dla każdej funkcji.
 - Małe, logiczne commity.
