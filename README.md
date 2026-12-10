@@ -489,6 +489,51 @@ Czego nie sprawdzono tym zestawem: limitu prób logowania i HTTPS (jeszcze nie i
 - Małe, logiczne commity.
 - Sekrety wyłącznie w .env.
 
+## Raport WCAG
+
+Audyt dostępności (WCAG 2.1/2.2 AA) wykonany 10.12.2026 narzędziem **axe-core 4.10.2** uruchomionym w Chrome
+na lokalnej aplikacji (`http://localhost:18052`, dane demo, język PL). Reguły: tagi `wcag2a`, `wcag2aa`, `wcag21a`,
+`wcag21aa`, `wcag22aa` oraz `best-practice`. Każdy widok sprawdzono w motywie jasnym i ciemnym (przełącznik motywu
+w nagłówku; po przełączeniu odczekano 1,2 s na zakończenie przejść CSS). Lighthouse nie był użyty (brak Node.js
+w środowisku testowym). axe-core został wstrzyknięty na czas audytu jako tymczasowy plik lokalny (CDN blokuje
+Content-Security-Policy aplikacji); plik nie jest w repozytorium.
+
+| Widok | Rola | Jasny: naruszenia | Ciemny: naruszenia | Do ręcznej oceny (axe `incomplete`) | Zrzuty |
+|---|---|---|---|---|---|
+| `/auctions` (lista) | gość/admin | 0 (49 reguł zaliczonych) | 0 | 0 | [jasny](readme-assets/wcag/auctions-list-light.jpg), [ciemny](readme-assets/wcag/auctions-list-dark.jpg) |
+| `/auctions/1` (szczegóły) | gość/admin | 0 (44) | 0 | 0 | [jasny](readme-assets/wcag/auction-details-light.jpg), [ciemny](readme-assets/wcag/auction-details-dark.jpg) |
+| `/login` | gość | 0 (43) | 0 | 1 (strzałka `aria-hidden`, fałszywy alarm) | [jasny](readme-assets/wcag/login-light.jpg), [ciemny](readme-assets/wcag/login-dark.jpg) |
+| `/register` | gość | 0 (44) | 0 | 1 (jw.) | [jasny](readme-assets/wcag/register-light.jpg), [ciemny](readme-assets/wcag/register-dark.jpg) |
+| `/register/company` | gość | 0 (43) | 0 | 1 (jw.) | brak osobnego zrzutu |
+| `/company` (panel firmy) | firma | 1 (`image-redundant-alt`, minor, 10 elementów) | 1 (to samo) | 0 | [jasny](readme-assets/wcag/company-light.jpg), [ciemny](readme-assets/wcag/company-dark.jpg) |
+| `/company/auctions/new` | firma | 0 (43) | 0 | 1 (`#field-description`, tło częściowo zasłonięte) | [jasny](readme-assets/wcag/company-new-auction-light.jpg), [ciemny](readme-assets/wcag/company-new-auction-dark.jpg) |
+| `/admin` | administrator | 0 (44) | 0 | 0 | [jasny](readme-assets/wcag/admin-light.jpg), [ciemny](readme-assets/wcag/admin-dark.jpg) |
+
+Wynik: 8 widoków, 0 naruszeń poziomów A/AA, 1 uwaga klasy `best-practice` (minor). Pierwszy przebieg ciemnego motywu
+na `/auctions` pokazał błędny kontrast przycisków, ale był to artefakt pomiaru w trakcie animacji przejścia;
+po odczekaniu na zakończenie przejścia wynik to 0 naruszeń.
+
+Ręcznie sprawdzono też: link „Przejdź do treści" jest pierwszym elementem w kolejności Tab, fokus jest widoczny
+(obrys 2 px w kolorze akcentu z białą obwódką), pola formularza rejestracji mają powiązane etykiety, strona ma
+`lang="pl"` i landmarki `header`, `nav`, `main`, `footer`.
+
+### Znalezione problemy i ich status
+
+| # | Problem | Kryterium | Kroki | Proponowana poprawka | Status |
+|---|---|---|---|---|---|
+| 1 | Zapisany motyw nie jest odtwarzany po przeładowaniu strony: `<html>` nie dostaje `data-theme`, strona jest jasna, a przełącznik pokazuje „Ciemny" ([zrzut](readme-assets/wcag/bug-theme-not-restored-on-load.jpg)). Przyczyna: skrypt anti-FOUC w `layout.html.php` został zmieniony w T-091, a hash w nagłówku CSP (`docker/nginx/security-headers.conf`, T-106) dotyczy starej treści, więc przeglądarka blokuje skrypt. Hash aktualnej treści (LF): `sha256-KoHTB3XXQIUuQfLUjtuqNtGPrvJRHY6tHvmrk4Z9xKU=` | 1.4.1/1.4.3 (preferencje użytkownika), kryterium 16 | Wybierz „Ciemny", przeładuj dowolną stronę | Podmienić hash w CSP na aktualny; dodatkowo `theme.js` powinien przy starcie wywołać `applyMode(getMode())` jako zabezpieczenie | otwarte (zgłoszone do ról frontend/backend) |
+| 2 | `/company`: miniatury aukcji mają `alt` identyczny z tytułem aukcji obok (axe `image-redundant-alt`, minor, 10 elementów) | best-practice (H67) | Zaloguj się jako `firma1@example.com`, otwórz `/company` | Ustawić `alt=""` na miniaturze w wierszu, gdzie tytuł jest już tekstem linku | otwarte |
+| 3 | Zmiana motywu przełącznikiem wywołuje przejścia CSS; w trakcie animacji narzędzia mierzące kontrast dają fałszywe wyniki | – | – | brak działania, tylko uwaga do metody pomiaru | zamknięte (nie jest błędem) |
+
+Poprawki naniesione w odpowiedzi na ten raport będą dopisane z datą ponownego audytu.
+
+### Czego raport nie obejmuje
+
+Lighthouse, widoków mobilnych, widoków `/my-bids`, `/notifications`, `/auctions/{id}/won` i stron błędów, testu
+czytnikiem ekranu oraz pełnej ręcznej kontroli kontrastu pól formularza i tekstu pomocniczego (axe oznaczył część
+elementów jako „do oceny"; poza opisanymi wyżej nie było takich przypadków). Wynik axe nie zastępuje testów
+z technologiami asystującymi.
+
 ## Autorzy
 
 - Jakub Nowak
