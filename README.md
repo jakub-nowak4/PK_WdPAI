@@ -427,8 +427,11 @@ aukcji i panel firmy.
 
 Testy jednostkowe (PHPUnit, `tests/`) działają bez bazy danych, na atrapach i czystych klasach
 (dotąd: router `App\Routing`, `App\Model\Money`, `Translator`, `AuctionFormValidator`,
-`UploadService` (obrazy generowane w teście przez GD, katalog tymczasowy sprzątany w `tearDown()`)
-oraz `App\Request`). Po `composer install` uruchom:
+`UploadService` (obrazy generowane w teście przez GD, katalog tymczasowy sprzątany w `tearDown()`),
+`App\Request`, `BidRules` (pierwsza oferta, krok, granica `Money::MAX_GROSZE`, anti-sniping 31/30/0 s),
+`BidService` (ścieżki sprzed transakcji: rola, blokada konta, zła kwota) oraz `AuthService`
+(walidacja rejestracji kupującego i firmy oraz logowania przed dostępem do bazy; baza to SQLite bez tabel,
+więc każde niepotrzebne zapytanie wywaliłoby test). Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
