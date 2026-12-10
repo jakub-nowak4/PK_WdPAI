@@ -30,8 +30,7 @@ final class AuctionController extends AppController
         // Walidację query (400 przy złym formacie), filtry i paginację robi serwis (docs/api.md 2.2).
         $list = $this->auctionList->fromRequest($request);
 
-        // MAKIETA (T-009): widok nadal rysuje karty z partials/mock-auctions.php, dopóki T-030 go nie podłączy.
-        // $filters, $page czyta już formularz i paginacja widoku; $auctionCards i $brandOptions to dane z bazy dla T-030.
+        // $filters i $page czytają formularz filtrów i paginacja widoku; $auctionCards i $brandOptions to dane z bazy.
         $this->render('auctions/index', [
             'pageTitle' => $this->translator->translate('page.auctions.title'),
             'auctionCards' => $list->getAuctions(),
@@ -51,8 +50,7 @@ final class AuctionController extends AppController
         // Brak aukcji to HttpException 404 z serwisu; strona jest publiczna, id zalogowanego służy tylko do isYou.
         $details = $this->auctionDetails->find($id, $this->currentUserId());
 
-        // MAKIETA (T-009): widok nadal rysuje dane statyczne, dopóki frontend go nie podłączy. Zmienne poniżej
-        // to dane z bazy dla widoku: $auctionSummary (AuctionSummary), $images, $recentBids, $auctionStatus
+        // Dane z bazy dla widoku: $auctionSummary (AuctionSummary), $images, $recentBids, $auctionStatus
         // (efektywny, na czasie serwera), $secondsLeft i $serverTime (do data-server-time).
         $this->render('auctions/show', [
             'pageTitle' => $this->translator->translate('page.auction_show.title'),
@@ -74,9 +72,7 @@ final class AuctionController extends AppController
         $userId = $this->requireLogin();
         $won = $this->wonAuctions->forWinner($id, $userId);
 
-        // MAKIETA (T-009): widok nadal rysuje dane statyczne, dopóki T-041 go nie podłączy. $wonAuction (WonAuction):
-        // getSummary() (AuctionSummary), getFinalPrice() (Money) i getClosedAt(). Nie przekazujemy zmiennej $auction,
-        // bo widok traktuje jej brak jako tryb makiety.
+        // $wonAuction (WonAuction): getSummary() (AuctionSummary), getFinalPrice() (Money) i getClosedAt().
         $this->render('auctions/won', [
             'pageTitle' => $this->translator->translate('page.auction_won.title'),
             'auctionId' => $id,
