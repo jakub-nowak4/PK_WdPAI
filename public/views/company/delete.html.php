@@ -1,7 +1,7 @@
 <?php
 /**
  * Usun aukcje (ekran 16): GET /company/auctions/{id}/delete, wysylka POST na ten sam adres.
- * Oczekiwane zmienne od kontrolera (na razie brak, uzywana jest MAKIETA z partials/mock-delete-auction.php):
+ * Oczekiwane zmienne od kontrolera:
  * $auction (id, title, startPrice, bidCount), $csrfToken, opcjonalnie $formError, $t, $e.
  */
 $e = $e ?? static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -9,21 +9,11 @@ $t = $t ?? static fn (string $key, string $default = ''): string => $default;
 $csrfToken = (string) ($csrfToken ?? '');
 $formError = (string) ($formError ?? '');
 
-$isMock = false;
-if (!isset($auction)) {
-    $mock = require __DIR__ . '/../partials/mock-delete-auction.php';
-    $auction = $mock['auction'];
-    $isMock = true;
-}
 $money = static fn (int|float $amount): string => number_format((int) $amount, 0, ',', "\u{00A0}") . "\u{00A0}zł";
 $auctionId = (int) $auction['id'];
 $canDelete = (int) ($auction['bidCount'] ?? 0) === 0;
 ?>
 <main class="page page--confirm" id="main-content">
-    <?php if ($isMock): ?>
-        <p class="alert alert--info" role="note"><?= $e($t('common.mock_notice', 'MAKIETA: dane przykładowe, nie pochodzą z bazy.')) ?></p>
-    <?php endif; ?>
-
     <section class="confirm-card card" aria-labelledby="delete-title">
         <span class="confirm-card__icon confirm-card__icon--danger" aria-hidden="true">🗑</span>
         <h1 class="confirm-card__title" id="delete-title"><?= $e($t('company.delete_title', 'Usunąć aukcję?')) ?></h1>

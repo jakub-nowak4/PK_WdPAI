@@ -1,7 +1,6 @@
 <?php
 /**
- * Karta aukcji na liscie. $auction to App\Model\AuctionSummary (dane z kontrolera, docs/api.md 1.8)
- * albo tablica z partials/mock-auctions.php (MAKIETA, do czasu kontrolera T-028).
+ * Karta aukcji na liscie. $auction to App\Model\AuctionSummary (dane z kontrolera, docs/api.md 1.8).
  * @var callable $t
  * @var callable $e
  * @var \App\Model\AuctionSummary|array<string,mixed> $auction
