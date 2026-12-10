@@ -4,6 +4,19 @@ Platforma aukcji samochodów sprowadzanych z zagranicy, z ceną i czasem do koń
 Projekt indywidualny z przedmiotu Projektowanie Aplikacji Internetowych (Politechnika Krakowska):
 PHP 8.3 bez frameworka, własny MVC, PostgreSQL, Docker Compose.
 
+## Dokumentacja
+
+- W tym pliku: [problem](#problem), [funkcje](#funkcje), [szybki start](#szybki-start),
+  [konfiguracja](#konfiguracja-env), [usługi Docker](#usługi-docker-compose), [baza danych](#baza-danych-import-i-reset),
+  [konta demo](#konta-demo), [CRON](#cron-zamykanie-aukcji), [poczta](#poczta-e-mail), [architektura](#architektura),
+  [routing i API](#routing-i-api), [ERD](#model-danych-erd), [testy](#testy), [Security Bingo](#security-bingo),
+  [raport WCAG](#raport-wcag), [zrzuty ekranu](#zrzuty-ekranu), [wdrożenie](#wdrożenie).
+- Opis dla agentów AI i konwencje kodu: [`AGENTS.md`](AGENTS.md).
+- Schemat bazy i dane demo: [`docker/db/01-schema.sql`](docker/db/01-schema.sql), [`docker/db/02-demo-data.sql`](docker/db/02-demo-data.sql).
+- Dokumentacja użytych narzędzi: [PHP](https://www.php.net/manual/pl/), [PostgreSQL](https://www.postgresql.org/docs/),
+  [Docker Compose](https://docs.docker.com/compose/), [Mailpit](https://mailpit.axllent.org/docs/),
+  [PHPUnit](https://docs.phpunit.de/), [Mermaid `erDiagram`](https://mermaid.js.org/syntax/entityRelationshipDiagram.html).
+
 ## Problem
 
 Kupujący auta sprowadzane z zagranicy muszą dziś śledzić oferty na wielu stronach i licytować bez pewności,
@@ -16,9 +29,21 @@ W serwisie są trzy role zapisane w bazie:
 - **kupujący** (`BUYER`): przegląda aukcje, licytuje, widzi swoje oferty, powiadomienia i wygrane;
 - **firma** (`DEALER`): wystawia auta i zarządza swoimi aukcjami; konto działa dopiero po zatwierdzeniu
   przez administratora;
-- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm.
+- **administrator** (`ADMIN`): zatwierdza i odrzuca konta firm, blokuje i usuwa konta użytkowników.
 
 Gość może przeglądać aukcje, ale żeby licytować, musi się zalogować.
+
+Odpowiedzi na pytania z laboratorium „Wstęp”:
+
+| Pytanie | Odpowiedź |
+|---|---|
+| Jaki problem rozwiązuje? | Licytowanie aut sprowadzanych z zagranicy bez pewności, że widzi się aktualną cenę i rzeczywisty czas do końca. |
+| Dla kogo? | Dla osób prywatnych kupujących auto oraz dla firm, które sprowadzają i sprzedają auta. |
+| Jak ludzie radzą sobie dziś? | Śledzą oferty na wielu stronach i licytują bez pewności, że widzą aktualną cenę. |
+| Dlaczego MotoBid jest lepszy? | Aukcje są w jednym miejscu, sprzedają tylko firmy zatwierdzone przez administratora, cena i czas odświeżają się same, przebity dostaje powiadomienie i e-mail, a o wyniku decyduje serwer, nie przeglądarka. |
+| Jak działa? | Firma (po zatwierdzeniu) dodaje aukcję ze zdjęciami. Kupujący licytują na stronie aukcji: oferta idzie przez Fetch API, stan odświeża się co 3 s. Oferta w ostatnich 30 s przedłuża aukcję. CRON co minutę zamyka aukcje po czasie, ustala zwycięzcę i wysyła e-mail „Wygrałeś”. |
+| Jakie technologie? | PHP 8.3 (własny MVC), PostgreSQL, Nginx, JavaScript (Fetch API), Docker Compose, Mailpit, CRON; szczegóły w [Tech stack](#tech-stack). |
+| Jakie zagrożenia i jak je ograniczamy? | Dwie równoczesne oferty: transakcja z `SELECT ... FOR UPDATE` i `UNIQUE (auction_id, amount)`. Zmiana czasu w przeglądarce: koniec aukcji liczy baza. Podbijanie w ostatniej sekundzie: anti-sniping. Fałszywy sprzedawca: firma działa dopiero po zatwierdzeniu, administrator może zablokować konto. Złośliwy plik: kontrola rzeczywistego MIME i losowa nazwa. Przejęcie konta: bcrypt, limit prób logowania, regeneracja sesji, CSRF. Wstrzykiwanie SQL i XSS: zapytania parametryzowane i escapowanie w widokach. Szczegóły: [Security Bingo](#security-bingo). |
 
 ## Funkcje
 
@@ -38,11 +63,12 @@ Stan na gałęzi `main`.
 | Panel administratora | lista firm według statusu, zatwierdzanie i odrzucanie (decyzja w transakcji, ponowna decyzja: 409) | działa |
 | CRON | co minutę zamyka aukcje po czasie, ustala zwycięzcę, tworzy powiadomienia i wysyła e-mail „Wygrałeś” (opis niżej) | działa |
 | Język | przełącznik PL/EN, teksty i komunikaty walidacji z `lang/pl.php` i `lang/en.php` | działa |
-| Motyw | przełącznik jasny/ciemny (`data-theme` na `<html>`, zapis w `localStorage`, skrypt w `<head>` bez migania) | działa; opcja „systemowy” w toku (T-091) |
+| Motyw | przełącznik jasny / ciemny / systemowy (`data-theme` na `<html>`, zapis w `localStorage`, „systemowy” idzie za `prefers-color-scheme`, skrypt w `<head>` bez migania) | działa |
 | Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
-| Zarządzanie kontami | administrator blokuje i usuwa konta przez Fetch API (`/admin/users`, `PATCH`/`DELETE /api/users/{id}`) | w toku (T-093–T-097) |
+| Zarządzanie kontami | administrator na `/admin/users` blokuje i usuwa konta przez Fetch API (`GET /api/users`, `PATCH /api/users/{id}/block`, `DELETE /api/users/{id}`); usunąć można tylko konto bez historii, konta administratorów są chronione | działa |
 | Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) w toku |
-| Jakość i wdrożenie | testy jednostkowe (PHPUnit), raport WCAG, zrzuty ekranu, wdrożenie na serwer | w toku |
+| Testy i dostępność | 170 testów jednostkowych PHPUnit, scenariusze bezpieczeństwa `curl`, raport WCAG (axe-core) | działa (sekcje [Testy](#testy) i [Raport WCAG](#raport-wcag)) |
+| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | w toku (T-056, T-057, T-058) |
 
 ## Tech stack
 
@@ -57,6 +83,9 @@ Stan na gałęzi `main`.
 | Konteneryzacja | Docker Compose |
 
 ## Szybki start
+
+Wymagania: Git i Docker z Docker Compose v2 (`docker compose`). PHP, Composer ani PostgreSQL na hoście nie są potrzebne,
+wszystko działa w kontenerach.
 
 ```bash
 git clone https://github.com/jakub-nowak4/PK_WdPAI.git
@@ -87,15 +116,60 @@ projektu (katalogu lub opcji `-p`). Po tej zmianie stary wolumen `app` przestaje
 a nowy startuje pusty, więc wykonają się `01-schema.sql` i `02-demo-data.sql`. Stary wolumen
 można usunąć ręcznie (`docker volume rm app`) po sprawdzeniu, że nie jest już potrzebny.
 
-## Konta demo
+## Konfiguracja (.env)
 
-Schemat (`docker/db/01-schema.sql`) i dane demo (`docker/db/02-demo-data.sql`) ładują się
-automatycznie przy pierwszym starcie pustego wolumenu bazy. Dane są fikcyjne (adresy `@example.com`).
-Aby wczytać je od nowa: `docker compose down -v`, potem `docker compose up --build -d`.
+Konfiguracja jest w zmiennych środowiskowych: `docker-compose.yaml` przekazuje je kontenerom, a `config.php`
+czyta je przez `getenv()`. Plik `.env` nie jest w repozytorium; szablon z bezpiecznymi wartościami to `.env.example`.
+Przed pierwszym uruchomieniem zmień hasła `change-me`.
+
+| Zmienna | Domyślnie (`.env.example`) | Znaczenie |
+|---|---|---|
+| `APP_ENV` | `development` | nazwa środowiska; `config.php` ją odczytuje, ale dziś żadna część aplikacji od niej nie zależy |
+| `APP_URL` | `http://localhost:8080` | adres aplikacji używany w linkach w e-mailach |
+| `APP_PORT` | `8080` | port Nginx na hoście |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `app`, `app`, `change-me` | baza, użytkownik i hasło PostgreSQL |
+| `POSTGRES_PORT` | `5433` | port bazy na hoście (np. dla pgAdmin lub `psql` z hosta) |
+| `DB_HOST`, `DB_PORT` | `db`, `5432` | połączenie z kontenera `php` po nazwie usługi w sieci Dockera |
+| `SMTP_HOST`, `SMTP_PORT` | `mailpit`, `1025` | serwer SMTP (lokalnie Mailpit) |
+| `SMTP_FROM`, `SMTP_FROM_NAME` | `no-reply@motobid.local`, `MotoBid` | nadawca e-maili |
+| `SMTP_USER`, `SMTP_PASSWORD` | puste | zarezerwowane; Mailpit nie wymaga logowania, `MailService` ich nie używa |
+| `MAILPIT_PORT` | `8025` | panel Mailpit na hoście |
+| `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD`, `PGADMIN_PORT` | `admin@example.com`, `change-me`, `5050` | logowanie do pgAdmin i jego port |
+
+## Usługi Docker Compose
+
+| Usługa | Obraz | Rola | Port na hoście |
+|---|---|---|---|
+| `server` | `docker/nginx/Dockerfile` (`nginx:stable-alpine`) | Nginx, document root `public/`, PHP tylko przez `index.php`, nagłówki bezpieczeństwa | `APP_PORT` → 80 |
+| `php` | `docker/php/Dockerfile` (`php:8.3-fpm-alpine`) | PHP-FPM 8.3 z `pdo_pgsql`, `gd`, `zip`, `bcmath`, `opcache` i Composerem | – |
+| `cron` | `docker/php/Dockerfile` | ten sam kod co `php`, zamiast PHP-FPM BusyBox `crond` z `docker/cron/crontab` | – |
+| `db` | `docker/db/Dockerfile` (`postgres:18`) | PostgreSQL; skrypty z `docker/db/` wykonują się przy pierwszym starcie | `POSTGRES_PORT` → 5432 |
+| `mailpit` | `axllent/mailpit:v1.22.3` | lokalny serwer SMTP i podgląd poczty | `MAILPIT_PORT` → 8025 |
+| `pgadmin-wdpai` | `dpage/pgadmin4:9.4` | podgląd bazy | `PGADMIN_PORT` → 80 |
+
+Kontenery rozmawiają po nazwach usług we wspólnej sieci `app-network` (`db:5432`, `mailpit:1025`, `php:9000`).
+`php` i `cron` startują dopiero, gdy `db` przejdzie `healthcheck` (`pg_isready`). Kod jest montowany z katalogu
+projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają do `public/uploads/` (poza repozytorium).
+
+## Baza danych: import i reset
+
+Schemat (`docker/db/01-schema.sql`: tabele, klucze, `CHECK`, indeksy, widok `auction_summary`, słownik marek)
+i dane demo (`docker/db/02-demo-data.sql`) to aktualny eksport `.sql`. PostgreSQL wykonuje je automatycznie
+(w kolejności nazw) przy pierwszym starcie pustego wolumenu. Dane demo są fikcyjne (adresy `@example.com`).
+
+```bash
+# Wczytanie od nowa (kasuje wszystkie dane bazy, także konta założone ręcznie):
+docker compose down -v
+docker compose up --build -d
+# Podgląd bazy z wiersza poleceń:
+docker compose exec db psql -U app -d app -c "\dt"
+```
+
+## Konta demo
 
 | E-mail | Rola | Hasło | Uwagi |
 |---|---|---|---|
-| `admin@example.com` | ADMIN | `Admin123!` | zatwierdza konta firm |
+| `admin@example.com` | ADMIN | `Admin123!` | zatwierdza konta firm, blokuje i usuwa konta (`/admin/users`) |
 | `firma1@example.com` | DEALER (firma) | `Firma123!` | firma zatwierdzona, właściciel wszystkich aukcji demo |
 | `firma2@example.com` | DEALER (firma) | `Firma123!` | konto czeka na zatwierdzenie |
 | `kupujacy1@example.com` | BUYER | `Kupuj123!` | język PL |
@@ -162,6 +236,24 @@ i `firma1@example.com` dostają `auction_ended`. Zaplanowaną aukcję (np. „BM
 `starts_at = now() - INTERVAL '1 hour'` i uruchamiając skrypt (`activated=1`). Cron na hoście bez usługi `cron` działa tak samo:
 `* * * * * cd /ścieżka/do/projektu && docker compose exec -T php php bin/close-auctions.php`.
 
+## Poczta (e-mail)
+
+Poczta idzie przez własny klient SMTP `App\Service\MailService` (`fsockopen`, sprawdzanie kodów odpowiedzi serwera,
+nagłówki kodowane `=?UTF-8?B?...?=`, treść quoted-printable z „dot-stuffingiem”, limit 2 s na połączenie), bez
+zewnętrznej biblioteki. Adres serwera i nadawcy pochodzi ze zmiennych `SMTP_*`; lokalnie to Mailpit.
+
+| E-mail | Kiedy | Kto wysyła |
+|---|---|---|
+| powitalny | po rejestracji kupującego lub firmy, gdy konto jest już zapisane | `WelcomeMailService` (z `AuthService`) |
+| „Zostałeś przebity” | po `COMMIT` oferty, już po wysłaniu odpowiedzi 201 (`fastcgi_finish_request()`) | `OutbidNotifier` (z `BidApiController`) |
+| „Wygrałeś” | po `COMMIT` zamknięcia aukcji przez CRON, tylko gdy powiadomienie `won` powstało w tym przebiegu | `WonNotifier` (z `AuctionCloser`) |
+
+Błąd poczty nigdy nie cofa operacji (konta, oferty, wyniku aukcji): w logu jest jedna linia
+`mail=failed type=welcome|outbid|won userId=... reason=...` bez adresu odbiorcy i treści, a po rejestracji
+użytkownik widzi krótki komunikat. Jak sprawdzić: zarejestruj konto na `http://localhost:8080/register` i otwórz
+Mailpit `http://localhost:8025`; awarię pokazuje `docker compose stop mailpit`, ponowna rejestracja i
+`docker compose logs php`.
+
 ## Architektura
 
 Modularny monolit we własnym MVC, bez frameworka. Każde żądanie przechodzi tę samą drogę:
@@ -192,14 +284,15 @@ kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
 | Warstwa | Katalog | Namespace | Odpowiedzialność |
 |---|---|---|---|
 | Front controller | `public/index.php` | – | sesja (HttpOnly, SameSite=Lax), składanie zależności, rejestracja tras, obsługa wyjątków |
-| Router | `src/Routing.php` | `App` | metoda HTTP + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
+| Router | `src/Routing.php` | `App` | `GET`, `POST`, `PATCH`, `DELETE` + ścieżka → regex; `{id}` tylko `^[1-9][0-9]{0,9}$` i ≤ 2147483647 (inaczej 400); brak trasy 404 |
 | Żądanie | `src/Request.php` | `App` | niezmienny obiekt żądania: query, POST, pliki, nagłówki, ciasteczka, ciało JSON |
 | Kontrolery | `src/controllers/` | `App\Controller` | wejście, logowanie i rola (401/403), CSRF, wywołanie serwisu, widok lub JSON |
-| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `AuctionCloser`), poczta, upload, tłumaczenia |
-| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele |
+| Serwisy | `src/services/` | `App\Service` | reguły biznesowe i transakcje (`BidService`, `AuthService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyReviewService`, `UserAdminService`, `AuctionCloser`), czyste reguły oferty bez bazy (`BidRules`: minimalna i maksymalna kwota, anti-sniping), poczta, upload, tłumaczenia |
+| Repozytoria | `src/repositories/` | `App\Repository` | cały SQL (PDO, zapytania parametryzowane), mapowanie wierszy na modele; `LoginAttemptRepository` dla limitu prób logowania |
 | Modele | `src/models/` | `App\Model` | encje, value objecty (`Money`) i enumy (`Role`, `AuctionStatus`), bez SQL |
-| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (422), `BidException`, `MailException` |
-| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`) |
+| Wyjątki | `src/Exception/` | `App\Exception` | `HttpException` (400/401/403/404), `ValidationException` (409/422), `BidException`, `UserAdminException`, `TooManyAttemptsException` (429), `AccountBlockedException`, `InvalidCredentialsException`, `MailException` |
+| Pomocnicze | `src/Support/` | `App\Support` | strefa czasu aplikacji (`LocalTime`), wspólne formatowanie treści e-maili (`MailText`) |
+| Testy | `tests/` | `App\Tests` | testy jednostkowe PHPUnit bez bazy; atrapy i fabryki modeli w `tests/Support/` |
 | Połączenie i konfiguracja | `src/Database.php`, `config.php` | `App` | jedno leniwe połączenie PDO; ustawienia ze zmiennych środowiskowych |
 | Widoki | `public/views/` | – | szablony `*.html.php` wstawiane do `layout.html.php`, wspólne części w `partials/` |
 | Style i skrypty | `public/css/`, `public/js/` | – | tokeny motywu w zmiennych CSS; moduły licytacji w `public/js/bidding/` |
@@ -209,15 +302,48 @@ kończy się odpowiedzią 500 bez szczegółów (szczegóły tylko w logu).
 
 Lokalne wartości konfiguracyjne są w `.env` (poza repozytorium); bezpieczny szablon to `.env.example`.
 
+### Przepływ żądania: złożenie oferty
+
+Główny proces aplikacji to licytacja: firma dodaje aukcję, kupujący składają oferty, CRON zamyka aukcję i ustala
+zwycięzcę. Najważniejszy krok, złożenie oferty, przechodzi przez wszystkie warstwy:
+
+1. Przeglądarka (`public/js/bidding/api.js`) wysyła `POST /api/auctions/42/bids` z ciałem `{"amount": 4600000}`
+   i nagłówkiem `X-CSRF-Token`.
+2. Nginx przekazuje żądanie do `public/index.php`; `Routing` dopasowuje wzorzec `/api/auctions/{id}/bids`,
+   sprawdza `{id}` (zły format: 400) i woła `BidApiController::placeBid(42, $request)`.
+3. Kontroler sprawdza sesję (401), token CSRF (403), rolę kupującego (403) i ciało JSON (400), a potem woła
+   `BidService::placeBid()`.
+4. `BidService` sprawdza blokadę konta i format kwoty, po czym otwiera transakcję. Repozytoria wykonują:
+
+   ```sql
+   BEGIN;
+   SELECT ... FROM auctions WHERE id = :id FOR UPDATE;          -- blokada wiersza aukcji
+   SELECT clock_timestamp();                                    -- czas serwera po uzyskaniu blokady
+   SELECT ... FROM bids WHERE auction_id = :auction_id
+       ORDER BY amount DESC, id ASC LIMIT 1;                    -- obecny prowadzący
+   INSERT INTO bids (auction_id, user_id, amount) VALUES (:auction_id, :user_id, :amount) RETURNING ...;
+   UPDATE auctions SET ends_at = ends_at + ... WHERE id = :id;  -- tylko w ostatnich 30 s (anti-sniping)
+   INSERT INTO notifications (user_id, auction_id, type) VALUES (:user_id, :auction_id, 'outbid');
+   COMMIT;
+   ```
+
+   W skrócie pominięte są dwa zapytania pomocnicze z tej samej transakcji: sprawdzenie, czy kupujący nie jest
+   właścicielem aukcji, i oznaczenie jego starego powiadomienia `outbid` dla tej aukcji jako przeczytanego.
+   Złamana reguła (aukcja nieaktywna, już prowadzisz, za niska kwota) kończy się `ROLLBACK` i JSON 409 lub 422.
+5. Kontroler odpowiada 201 z nowym stanem aukcji (cena z widoku `auction_summary`), a po wysłaniu odpowiedzi
+   `OutbidNotifier` wysyła e-mail do przebitego.
+6. Inne przeglądarki widzą nową cenę przy następnym odpytaniu `GET /api/auctions/42/state` (co 3 s).
+
 ## Routing i API
 
-Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `$routing->post(...)`); nazwy kontrolera
-nigdy nie bierzemy z adresu. Router obsługuje `GET` i `POST` i dopasowuje ścieżkę w dwóch krokach:
-najpierw kształt (każdy `{parametr}` to jeden segment, wyrażenie regularne budowane z wzorca trasy),
-potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$` i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL).
-Trasy statyczne są rejestrowane przed trasami z parametrem. Każdy `POST` wymaga tokenu CSRF
-(pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API), a po sukcesie przekierowuje
-kodem 303 (Post/Redirect/Get).
+Trasy są białą listą w `public/index.php` (`$routing->get(...)`, `post(...)`, `patch(...)`, `delete(...)`);
+nazwy kontrolera nigdy nie bierzemy z adresu. Router obsługuje `GET`, `POST`, `PATCH` i `DELETE` (dwie ostatnie
+tylko w API `/api/users`) i dopasowuje ścieżkę w dwóch krokach: najpierw kształt (każdy `{parametr}` to jeden
+segment, wyrażenie regularne budowane z wzorca trasy), potem wartość parametru (`{id}`: `^[1-9][0-9]{0,9}$`
+i ≤ 2147483647, czyli zakres `INTEGER` w PostgreSQL). Metoda niezarejestrowana dla ścieżki daje 404.
+Trasy statyczne są rejestrowane przed trasami z parametrem. Każde żądanie zmieniające stan (`POST`, `PATCH`,
+`DELETE`) wymaga tokenu CSRF (pole `csrfToken` w formularzu albo nagłówek `X-CSRF-Token` w Fetch API);
+formularz HTML po sukcesie przekierowuje kodem 303 (Post/Redirect/Get).
 
 ### Kody błędów
 
@@ -225,10 +351,11 @@ kodem 303 (Post/Redirect/Get).
 |---|---|---|
 | 400 | zły format parametru ścieżki lub query, niepoprawny UTF-8 albo JSON, nieobsługiwany język | `/auctions/abc`, `/auctions/0`, `/auctions/007`, `/auctions?sort=cheap` |
 | 401 | brak zalogowania; w HTML przekierowanie 303 na `/login`, w API JSON `login_required`; nieudane logowanie to formularz z kodem 401 | `/my-bids` jako gość, `POST /api/auctions/1/bids` bez sesji |
-| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
+| 403 | zalogowany bez prawa, zły lub brak tokenu CSRF, firma niezatwierdzona, usunięcie aukcji z ofertami, konto zablokowane przez administratora | `/admin` jako kupujący, `/company` dla firmy czekającej na zatwierdzenie |
 | 404 | nieznany adres, zła metoda dla istniejącej ścieżki albo nieistniejący zasób | `/aukcje`, `/auctions/5/foo`, `GET /logout`, `/auctions/999999` |
-| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail | drugie zatwierdzenie tej samej firmy |
-| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia | oferta poniżej minimalnej |
+| 409 | konflikt ze stanem: aukcja nieaktywna, już prowadzisz, firma już rozpatrzona, zajęty e-mail, usuwanie konta z historią | drugie zatwierdzenie tej samej firmy |
+| 422 | poprawny format, ale złamane reguły: za niska oferta, za krótkie hasło, zły plik zdjęcia, blokada własnego konta lub konta administratora | oferta poniżej minimalnej |
+| 429 | za dużo nieudanych prób logowania (od 4. próby tej samej pary e-mail + IP albo od 20. z jednego IP w ciągu 15 min); formularz z komunikatem i nagłówek `Retry-After` w sekundach | czwarte złe hasło z rzędu dla tego samego konta na `/login` |
 | 500 | nieoczekiwany wyjątek; szczegóły tylko w logu | – |
 
 ### Lista aukcji: parametry query
@@ -254,20 +381,21 @@ Zły format parametru daje 400, pusty parametr oznacza brak filtra, a brak wynik
 | GET | `/auctions` | `AuctionController::index` | publiczny | 200, 400 |
 | GET | `/auctions/{id}` | `AuctionController::show` | publiczny | 200, 400, 404 |
 | GET | `/auctions/{id}/won` | `AuctionController::won` | zwycięzca aukcji | 200, 303, 400, 403, 404 |
-| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422 |
+| GET, POST | `/login` | `SecurityController::login` | gość | 200, 303, 401, 403, 422, 429 |
 | POST | `/logout` | `SecurityController::logout` | zalogowany | 303, 403 |
 | GET, POST | `/register` | `SecurityController::register` | gość | 200, 303, 403, 409, 422 |
 | GET, POST | `/register/company` | `SecurityController::registerCompany` | gość | 200, 303, 403, 409, 422 |
 | GET | `/account/pending` | `AccountController::pending` | firma | 200, 303, 403 |
 | GET | `/my-bids?status=` | `AccountController::myBids` | kupujący | 200, 303, 400, 403 |
-| GET | `/notifications` | `AccountController::notifications` | zalogowany | 200, 303 |
-| POST | `/notifications/read` | `AccountController::readNotifications` | zalogowany | 303, 403 |
+| GET | `/notifications` | `AccountController::notifications` | kupujący, firma | 200, 303, 403 |
+| POST | `/notifications/read` | `AccountController::readNotifications` | kupujący, firma | 303, 403 |
 | GET | `/company` | `CompanyController::index` | firma zatwierdzona | 200, 303, 403 |
 | GET | `/company/auctions/new` | `CompanyController::create` | firma zatwierdzona | 200, 303, 403 |
 | POST | `/company/auctions` | `CompanyController::store` | firma zatwierdzona | 303, 403, 422 |
 | GET | `/company/auctions/{id}/delete` | `CompanyController::confirmDelete` | firma-właściciel | 200, 303, 400, 403, 404 |
 | POST | `/company/auctions/{id}/delete` | `CompanyController::delete` | firma-właściciel | 303, 400, 403, 404 |
 | GET | `/admin?status=` | `AdminController::index` | administrator | 200, 303, 400, 403 |
+| GET | `/admin/users` | `AdminController::users` | administrator | 200, 303, 403 |
 | POST | `/admin/companies/{id}/approve` | `AdminController::approve` | administrator | 303, 400, 403, 404, 409 |
 | POST | `/admin/companies/{id}/reject` | `AdminController::reject` | administrator | 303, 400, 403, 404, 409 |
 | POST | `/language` | `LanguageController::change` | publiczny | 303, 400, 403 |
@@ -281,6 +409,9 @@ Kod 303 na trasach chronionych to przekierowanie gościa na `/login`; na trasach
 |---|---|---|---|---|
 | GET | `/api/auctions/{id}/state` | `BidApiController::state` | publiczny | 200, 400, 404 |
 | POST | `/api/auctions/{id}/bids` | `BidApiController::placeBid` | kupujący | 201, 400, 401, 403, 404, 409, 422 |
+| GET | `/api/users` | `UserApiController::index` | administrator | 200, 401, 403 |
+| PATCH | `/api/users/{id}/block` | `UserApiController::block` | administrator | 200, 400, 401, 403, 404, 422 |
+| DELETE | `/api/users/{id}` | `UserApiController::delete` | administrator | 204, 400, 401, 403, 404, 409, 422 |
 
 `GET /api/auctions/{id}/state` zwraca stan aukcji odpytywany co 3 s (cena, liczba ofert, czas do końca
 liczony przez serwer, ostatnie oferty i stan oglądającego; przykład skrócony):
@@ -311,6 +442,14 @@ Kody błędów oferty: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 
 `forbidden_role` / `own_auction`, 404 `auction_not_found`, 409 `auction_not_active` / `already_leading`,
 422 `amount_invalid` / `bid_too_low`. Nieznana ścieżka `/api/*` daje 404 `not_found` w JSON.
 
+Zarządzanie kontami (`public/js/users.js` na stronie `/admin/users`): `GET /api/users` zwraca
+`{"data": [{"id", "name", "email", "role", "isBlocked", "createdAt"}]}` bez hasła i hasha.
+`PATCH /api/users/{id}/block` przyjmuje `{"isBlocked": true}` albo `false` i odpowiada 200
+`{"data": {"id": 7, "isBlocked": true}}`. `DELETE /api/users/{id}` odpowiada 204 bez ciała; usuwa tylko konto
+bez ofert i bez firmy z aukcjami (transakcja z `SELECT ... FOR UPDATE`, ostatnia linia obrony to `ON DELETE RESTRICT`).
+Kody błędów: 400 `invalid_id` / `invalid_json`, 401 `login_required`, 403 `csrf_invalid` / `forbidden`,
+404 `user_not_found`, 409 `user_has_history`, 422 `own_account` / `admin_account` / `is_blocked_invalid`.
+
 ## Model danych (ERD)
 
 Diagram odpowiada schematowi z `docker/db/01-schema.sql`. Kwoty są w groszach (`BIGINT`), czasy jako `TIMESTAMPTZ`,
@@ -336,6 +475,14 @@ erDiagram
         varchar name "NOT NULL, 2-60"
         varchar role "NOT NULL, BUYER DEALER ADMIN"
         char locale "NOT NULL, pl en"
+        boolean is_blocked "NOT NULL, DEFAULT false"
+        timestamptz created_at "NOT NULL"
+    }
+
+    login_attempts {
+        integer id PK "IDENTITY"
+        char email_hash "NOT NULL, SHA-256 hex, bez FK"
+        inet ip "NOT NULL, REMOTE_ADDR"
         timestamptz created_at "NOT NULL"
     }
 
@@ -418,6 +565,10 @@ erDiagram
 | `auctions` – `bids` (zwycięzca) | 1:1 opcjonalna | złożony `(winning_bid_id, id)` → `bids(id, auction_id)` | RESTRICT: zwycięska oferta musi należeć do tej samej aukcji |
 | `users` – `notifications` | 1:N | `notifications.user_id` | CASCADE: powiadomienia są częścią konta |
 | `auctions` – `notifications` | 1:N | `notifications.auction_id` | CASCADE: powiadomienie o usuniętej aukcji nie ma sensu |
+| `login_attempts` | bez relacji | brak (celowo) | nieudana próba może dotyczyć nieistniejącego konta, więc tabela trzyma tylko skrót SHA-256 e-maila i IP, bez klucza obcego do `users` |
+
+`users.is_blocked` ustawia administrator (`PATCH /api/users/{id}/block`): zablokowane konto nie loguje się,
+traci sesję przy następnym żądaniu i nie może licytować.
 
 Aktualnej ceny nie przechowujemy: widok `auction_summary` liczy ją z najwyższej oferty (albo ceny wywoławczej)
 razem z liczbą ofert, prowadzącym, minimalną kolejną ofertą i okładką. Z widoku korzystają lista, szczegóły
@@ -425,17 +576,30 @@ aukcji i panel firmy.
 
 ## Testy
 
-Testy jednostkowe (PHPUnit, `tests/`) działają bez bazy danych, na atrapach i czystych klasach
-(dotąd: router `App\Routing`, `App\Model\Money`, `Translator`, `AuctionFormValidator`,
-`UploadService` (obrazy generowane w teście przez GD, katalog tymczasowy sprzątany w `tearDown()`),
-`App\Request`, `BidRules` (pierwsza oferta, krok, granica `Money::MAX_GROSZE`, anti-sniping 31/30/0 s),
-`BidService` (ścieżki sprzed transakcji: rola, blokada konta, zła kwota) oraz `AuthService`
-(walidacja rejestracji kupującego i firmy oraz logowania przed dostępem do bazy; baza to SQLite bez tabel,
-więc każde niepotrzebne zapytanie wywaliłoby test). Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
+Testy jednostkowe (PHPUnit 12, konfiguracja `phpunit.xml.dist`, katalog `tests/`) działają bez bazy danych,
+na atrapach i czystych klasach. Obejmują przypadki poprawne i błędne (np. zły format, przekroczony zakres, zła rola).
+
+| Plik | Co sprawdza |
+|---|---|
+| `tests/RoutingTest.php` | router: trasy statyczne i z parametrem, `{id}` jako `int`, 400 dla złego `{id}`, 404 dla nieznanej trasy i niezarejestrowanej metody, `PATCH` i `DELETE` |
+| `tests/RequestTest.php` | `App\Request`: query, niepoprawny UTF-8 (400), ciało JSON, IP tylko z `REMOTE_ADDR` |
+| `tests/Model/MoneyTest.php` | `Money`: przeliczenie zł na grosze, granice zakresu, formatowanie w zł |
+| `tests/Service/BidRulesTest.php` | `BidRules`: pierwsza oferta, krok, granica `Money::MAX_GROSZE`, anti-sniping 31/30/0 s |
+| `tests/Service/BidServiceGuardTest.php` | `BidService` przed transakcją: rola, blokada konta, zła kwota |
+| `tests/Service/AuthServiceValidationTest.php` | `AuthService`: walidacja rejestracji kupującego i firmy oraz logowania przed dostępem do bazy (baza to SQLite bez tabel, więc każde zbędne zapytanie wywaliłoby test) |
+| `tests/Service/AuctionFormValidatorTest.php` | reguły formularza aukcji |
+| `tests/Service/UploadServiceTest.php` | upload: rozmiar, rzeczywisty MIME, rozszerzenie, losowa nazwa (obrazy generowane przez GD, katalog tymczasowy sprzątany w `tearDown()`) |
+| `tests/Service/TranslatorTest.php` | tłumaczenia PL/EN, parametry, brakujący klucz, te same klucze w `lang/pl.php` i `lang/en.php` |
+| `tests/Support/MailTextTest.php` | `MailText`: znaki sterujące w treści e-maila zamieniane na spację |
+| `tests/ThemeScriptCspHashTest.php` | hash skryptu motywu w `<head>` zgadza się z nagłówkiem CSP, layout ma końce linii LF (T-122) |
+
+Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
 ```
+
+Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`.
 
 ### Testy scenariuszy i bezpieczeństwa (curl na działającej aplikacji)
 
@@ -481,7 +645,8 @@ Wynik „OK” oznacza, że faktyczny kod i treść odpowiedzi zgadzają się z 
 | Wylogowanie `POST /logout` i stary plik cookie | 303 na `/`, potem `/my-bids` 303 na `/login`; strony chronione mają `Cache-Control: no-store` | OK |
 | Błąd 500 (zatrzymana baza): `/auctions`, `/my-bids`, `/api/auctions/8/state` | 500 bez PDO, SQLSTATE, ścieżek i stosu w treści; szczegóły tylko w logu | OK |
 
-Czego nie sprawdzono tym zestawem: limitu prób logowania i HTTPS (jeszcze nie istnieją), zachowania przeglądarki
+Czego nie sprawdzono tym zestawem: limitu prób logowania (istnieje od T-098; sprawdzony osobno `curl`-em w T-053,
+patrz pole A4 w [Security Bingo](#security-bingo)), HTTPS (jeszcze nie istnieje, T-099), zachowania przeglądarki
 (przycisk „Wstecz”, wykonanie skryptów w DOM), awarii Mailpit i rejestracji firmy.
 
 ## Security Bingo
@@ -542,9 +707,16 @@ Otwarte pola mają decyzje: E1 i D3 zamknie T-099 (lokalny HTTPS) oraz T-057 (Ca
 
 ## Zasady developmentu
 
-- Branch dla każdej funkcji.
-- Małe, logiczne commity.
-- Sekrety wyłącznie w .env.
+- Każde zadanie z tablicy zadań (`T-NNN`) na własnej gałęzi: `feature/T-…`, `fix/T-…`, `docs/T-…`, `test/T-…`,
+  `refactor/T-…`, `chore/T-…`; nigdy bezpośrednio na `main`.
+- Małe, logiczne commity po angielsku z prefiksem i numerem zadania, np. `feat: add bid repository (T-016)`.
+- Zmiany trafiają do `main` przez Pull Request scalany opcją „Create a merge commit” (bez squash i bez
+  `push --force`); PR ma opis, kroki „Jak sprawdzić” i listę rzeczy niesprawdzonych.
+- Przed PR: `php -l` zmienionych plików, testy PHPUnit, sprawdzenie w przeglądarce przypadku poprawnego,
+  błędnego i nieistniejącej trasy oraz logów `docker compose logs`.
+- Sekrety wyłącznie w `.env` (poza repozytorium); nowe zmienne opisane w `.env.example`.
+- Backend wyłącznie obiektowy, bez zewnętrznych bibliotek PHP (Composer tylko do autoloadu i PHPUnit);
+  kolory i odstępy tylko jako zmienne CSS.
 
 ## Raport WCAG
 
@@ -578,11 +750,13 @@ Ręcznie sprawdzono też: link „Przejdź do treści" jest pierwszym elementem 
 
 | # | Problem | Kryterium | Kroki | Proponowana poprawka | Status |
 |---|---|---|---|---|---|
-| 1 | Zapisany motyw nie jest odtwarzany po przeładowaniu strony: `<html>` nie dostaje `data-theme`, strona jest jasna, a przełącznik pokazuje „Ciemny" ([zrzut](readme-assets/wcag/bug-theme-not-restored-on-load.jpg)). Przyczyna: skrypt anti-FOUC w `layout.html.php` został zmieniony w T-091, a hash w nagłówku CSP (`docker/nginx/security-headers.conf`, T-106) dotyczy starej treści, więc przeglądarka blokuje skrypt. Hash aktualnej treści (LF): `sha256-KoHTB3XXQIUuQfLUjtuqNtGPrvJRHY6tHvmrk4Z9xKU=` | 1.4.1/1.4.3 (preferencje użytkownika), kryterium 16 | Wybierz „Ciemny", przeładuj dowolną stronę | Podmienić hash w CSP na aktualny; dodatkowo `theme.js` powinien przy starcie wywołać `applyMode(getMode())` jako zabezpieczenie | otwarte (zgłoszone do ról frontend/backend) |
+| 1 | Zapisany motyw nie jest odtwarzany po przeładowaniu strony: `<html>` nie dostaje `data-theme`, strona jest jasna, a przełącznik pokazuje „Ciemny" ([zrzut](readme-assets/wcag/bug-theme-not-restored-on-load.jpg)). Przyczyna: skrypt anti-FOUC w `layout.html.php` został zmieniony w T-091, a hash w nagłówku CSP (`docker/nginx/security-headers.conf`, T-106) dotyczy starej treści, więc przeglądarka blokuje skrypt. Hash aktualnej treści (LF): `sha256-KoHTB3XXQIUuQfLUjtuqNtGPrvJRHY6tHvmrk4Z9xKU=` | 1.4.1/1.4.3 (preferencje użytkownika), kryterium 16 | Wybierz „Ciemny", przeładuj dowolną stronę | Podmienić hash w CSP na aktualny; dodatkowo `theme.js` powinien przy starcie wywołać `applyMode(getMode())` jako zabezpieczenie | poprawione 10.12.2026 w T-122 (nowy hash w `docker/nginx/security-headers.conf`, końce linii LF w `.gitattributes`, test `ThemeScriptCspHashTest` pilnuje zgodności hasha), sprawdzone ręcznie w Chrome |
 | 2 | `/company`: miniatury aukcji mają `alt` identyczny z tytułem aukcji obok (axe `image-redundant-alt`, minor, 10 elementów) | best-practice (H67) | Zaloguj się jako `firma1@example.com`, otwórz `/company` | Ustawić `alt=""` na miniaturze w wierszu, gdzie tytuł jest już tekstem linku | otwarte |
 | 3 | Zmiana motywu przełącznikiem wywołuje przejścia CSS; w trakcie animacji narzędzia mierzące kontrast dają fałszywe wyniki | – | – | brak działania, tylko uwaga do metody pomiaru | zamknięte (nie jest błędem) |
 
-Poprawki naniesione w odpowiedzi na ten raport będą dopisane z datą ponownego audytu.
+Poprawka problemu 1 (T-122) została sprawdzona ręcznie; ponownego przebiegu axe-core po poprawce nie wykonano,
+więc liczby w tabeli wyżej pochodzą z audytu z 10.12.2026 sprzed T-122. Problem 2 czeka na poprawkę w widoku
+panelu firmy.
 
 ### Czego raport nie obejmuje
 
@@ -590,6 +764,20 @@ Lighthouse, widoków mobilnych, widoków `/my-bids`, `/notifications`, `/auction
 czytnikiem ekranu oraz pełnej ręcznej kontroli kontrastu pól formularza i tekstu pomocniczego (axe oznaczył część
 elementów jako „do oceny"; poza opisanymi wyżej nie było takich przypadków). Wynik axe nie zastępuje testów
 z technologiami asystującymi.
+
+## Zrzuty ekranu
+
+Do uzupełnienia w T-056: co najmniej 5 zrzutów wersji web i 5 wersji mobilnej z działającej aplikacji
+(w katalogu `readme-assets/`). Do tego czasu jedyne zrzuty realnej aplikacji to zrzuty z audytu WCAG
+(wersja web, motyw jasny i ciemny) w [`readme-assets/wcag/`](readme-assets/wcag/), podlinkowane w
+[raporcie WCAG](#raport-wcag).
+
+## Wdrożenie
+
+Do uzupełnienia w T-057 (konfiguracja produkcyjna) i T-058 (wdrożenie na serwer): aplikacja nie ma jeszcze
+publicznego adresu ani pliku konfiguracji produkcyjnej. Plan zgodny z laboratorium „Deploy”: osobny plik
+Compose dla produkcji z Caddy (automatyczny HTTPS i przekierowanie z HTTP), baza bez publicznego portu,
+konfiguracja wyłącznie ze zmiennych środowiskowych. Link i opis trafią tutaj po wdrożeniu.
 
 ## Autorzy
 

@@ -11,10 +11,12 @@ Docelowo aplikacja to MotoBid — platforma aukcji samochodow na zywo. Uzytkowni
 Aktualnie aplikacja obsluguje:
 
 - konta z bazy danych: rejestracje kupujacego (`GET|POST /register`) i firmy (`GET|POST /register/company`, konto i firma w jednej transakcji), logowanie (`GET|POST /login`) i wylogowanie (`POST /logout`) przez `App\Service\AuthService`; w sesji tylko `userId` i `role`, token CSRF na kazdym POST, komunikaty flash po przekierowaniu,
+- limit nieudanych prob logowania (`LoginAttemptRepository`, tabela `login_attempts`: od 4. nieudanej proby pary e-mail + IP albo od 20. z jednego IP w oknie 15 min odpowiedz 429 z `Retry-After`; log `auth=failed` bez hasla i jawnego e-maila) oraz blokada konta przez administratora (`users.is_blocked`: zablokowany nie loguje sie (403), przy nastepnym zadaniu traci sesje i nie licytuje),
+- zarzadzanie kontami przez administratora: strona `/admin/users` (lista ladowana przez `public/js/users.js`) i API `GET /api/users`, `PATCH /api/users/{id}/block`, `DELETE /api/users/{id}` (`UserApiController` -> `UserAdminService`; usunac mozna tylko konto bez ofert i bez firmy z aukcjami, inaczej 409; konta administratorow chronione, 422),
 - ekran „konto czeka na zatwierdzenie" (`/account/pending`) ze statusem firmy z bazy (zatwierdzona firma dostaje 303 na `/company`); uzytkownika w naglowku layoutu dostarcza `App\Service\CurrentUserProvider` (z bazy, tylko dla zalogowanego),
 - e-mail powitalny po rejestracji (`App\Service\MailService`: wlasny klient SMTP, lokalnie Mailpit; tresc w `WelcomeMailService`); blad poczty nie cofa konta, tylko flash `info` i linia `mail=failed` w logu,
 - panel administratora z bazy (`/admin?status=`, `POST /admin/companies/{id}/approve|reject` przez `CompanyReviewService`, decyzja w transakcji, 409 gdy firma juz rozpatrzona),
-- strone glowna `/` i liste aukcji `/auctions` z bazy (`AuctionListService`: query `q`, `brand`, `priceMax`, `sort`, `page`, zly format 400) oraz szczegoly aukcji `/auctions/{id}` z bazy (`AuctionDetailsService`, brak aukcji 404); szczegoly przyjmuja jeszcze makietowy `?state=` (podglad ekranow 04-07, `public/js/bid-preview.js`; do usuniecia),
+- strone glowna `/` i liste aukcji `/auctions` z bazy (`AuctionListService`: query `q`, `brand`, `priceMax`, `sort`, `page`, zly format 400) oraz szczegoly aukcji `/auctions/{id}` z bazy (`AuctionDetailsService`, brak aukcji 404),
 - licytacje na zywo przez Fetch API: `GET /api/auctions/{id}/state` (polling, `AuctionStateService`; router zwalnia blokade sesji przed polaczeniem z baza) i `POST /api/auctions/{id}/bids` (`BidApiController` -> `BidService`: transakcja z `SELECT ... FOR UPDATE`, czas z bazy, anti-sniping 30 s, CSRF w naglowku `X-CSRF-Token`, bledy regul jako `BidException` -> JSON 403/404/409/422, 422 z fraza `Unprocessable Content`); modul JS `public/js/live-bidding.js` + `public/js/bidding/`; przebity dostaje powiadomienie w bazie (w tej samej transakcji; gdy przebity znow prowadzi, jego nieprzeczytane `outbid` dla tej aukcji dostaje `read_at` w transakcji nowej oferty przez `NotificationRepository::markOutbidReadForAuction()`, bez usuwania) i e-mail (`OutbidNotifier`, wysylany po oddaniu odpowiedzi przez `fastcgi_finish_request()`),
 - „Moje oferty" (`/my-bids?status=`, `MyBidsService`) z bazy,
 - aukcje wygrana (`/auctions/{id}/won`, `WonAuctionService::forWinner()`): 200 tylko dla zwyciezcy aukcji zamknietej przez CRON; brak aukcji albo aukcja niezamknieta 404, kazdy inny zalogowany (takze przy aukcji bez ofert) 403 `not_winner`,
@@ -22,11 +24,13 @@ Aktualnie aplikacja obsluguje:
 - panel firmy z bazy (`/company`, `CompanyPanelService`), dodawanie aukcji ze zdjeciami (`GET /company/auctions/new`, `POST /company/auctions`: `AuctionFormValidator`, `AuctionCreationService`, `UploadService`, aukcja i zdjecia w jednej transakcji, bledy 422 z zachowanymi polami) oraz usuwanie aukcji bez ofert (`GET|POST /company/auctions/{id}/delete`: `AuctionDeletionService`, aukcja z ofertami 403 juz przy GET, pliki zdjec kasowane po `COMMIT`); trasy firmy wymagaja zatwierdzonej firmy (pending/rejected: 403 z ekranem „konto czeka"),
 - `UploadService` (kontrola kodu bledu PHP, rozmiaru, MIME z `finfo`, rozszerzenia zgodnego z MIME, `getimagesize()`, losowa nazwa w `public/uploads/auctions/`, w bazie tylko sciezka),
 - CRON zamykajacy aukcje (`bin/close-auctions.php` co minute w usludze `cron`, `App\Service\AuctionCloser`): zwyciezca (`winning_bid_id`), powiadomienia `won`/`auction_ended`, e-mail „Wygrales" (`WonNotifier`), aktywacja aukcji zaplanowanych, idempotentny, log jedna linia na zdarzenie (`LineLogger`); pelna lista tras w `public/index.php`,
-- przelacznik jezyka PL/EN (`POST /language`, teksty w `lang/pl.php` i `lang/en.php`) oraz przelacznik motywu jasny/ciemny (bez opcji „systemowy"),
-- odpowiedzi bledow 400 (zly format `{id}` lub query param, niepoprawny UTF-8, zly JSON), 401 (w HTML przekierowanie na `/login`), 403, 404 (nieznana trasa lub zasob) i 500 (nieoczekiwany wyjatek, szczegoly tylko w logu) przez `ErrorController`, dla `/api/*` w JSON,
+- przelacznik jezyka PL/EN (`POST /language`, teksty w `lang/pl.php` i `lang/en.php`) oraz przelacznik motywu jasny/ciemny/systemowy (systemowy = brak klucza `theme` w localStorage, motyw z `prefers-color-scheme`),
+- odpowiedzi bledow 400 (zly format `{id}` lub query param, niepoprawny UTF-8, zly JSON), 401 (w HTML przekierowanie na `/login`), 403, 404 (nieznana trasa lub zasob), 429 (limit prob logowania, tylko formularz `/login`) i 500 (nieoczekiwany wyjatek, szczegoly tylko w logu) przez `ErrorController`, dla `/api/*` w JSON,
 - schemat SQL z widokiem `auction_summary` (`docker/db/01-schema.sql`) i dane demo (`docker/db/02-demo-data.sql`), ladowane przy pierwszym starcie pustego wolumenu bazy, oraz modele i repozytoria dla wszystkich tabel.
 
-Jeszcze nie istnieje: testy jednostkowe (`tests/`, PHPUnit), konfiguracja produkcyjna i wdrozenie, zarzadzanie kontami przez Fetch API (router zna tylko GET i POST), limit prob logowania, HTTPS lokalnie, opcja motywu „systemowy". Pozostalosci makiet bez wplywu na dane: galezie `$isMock` i pliki `public/views/partials/mock-*.php` w widokach listy, powiadomien i panelu firmy (kontrolery zawsze podaja dane, wiec sie nie wykonuja) oraz `?state=` w szczegolach aukcji.
+Testy jednostkowe (PHPUnit, `tests/`, namespace `App\Tests`) dzialaja bez bazy: `docker compose run --rm --no-deps php vendor/bin/phpunit`.
+
+Jeszcze nie istnieje: konfiguracja produkcyjna i wdrozenie (T-057, T-058), HTTPS lokalnie (T-099), rejestracja bez ujawniania zajetego e-maila (T-100; dzis 409 `validation.email_taken`). Pozostalosci makiet (`$isMock`, `partials/mock-*.php`, `?state=` i `bid-preview.js`) zostaly usuniete w T-103.
 
 ## Stack technologiczny
 
@@ -36,7 +40,8 @@ Jeszcze nie istnieje: testy jednostkowe (`tests/`, PHPUnit), konfiguracja produk
 - PHP-FPM do wykonywania kodu PHP (rozszerzenia: gd, pdo_pgsql, pgsql, zip, bcmath, opcache)
 - PostgreSQL jako baza danych (serwis `db`); polaczenie przez `App\Database` (PDO), uzywane przez repozytoria w `src/repositories/`
 - Docker oraz Docker Compose
-- HTML bez frameworka frontendowego; CSS w `public/css/style.css` (tokeny motywu, Flexbox/Grid, mobile first); motyw jasny/ciemny: `data-theme` na `<html>`, `public/js/theme.js`, klucz `theme` w localStorage
+- HTML bez frameworka frontendowego; CSS w `public/css/style.css` (tokeny motywu, Flexbox/Grid, mobile first); motyw jasny/ciemny/systemowy: `data-theme` na `<html>`, `public/js/theme.js`, klucz `theme` w localStorage
+- PHPUnit 12 (zaleznosc deweloperska Composera) do testow jednostkowych w `tests/`
 
 ## Struktura katalogow
 
@@ -49,20 +54,26 @@ Jeszcze nie istnieje: testy jednostkowe (`tests/`, PHPUnit), konfiguracja produk
 │   ├── php/                   # obraz PHP-FPM, rozszerzenia i limity PHP (tez dla uslugi cron)
 │   ├── cron/crontab           # harmonogram uslugi `cron`
 │   └── db/                    # obraz PostgreSQL, schemat i dane demo
+├── lang/                      # teksty interfejsu: pl.php, en.php
 ├── public/                    # jedyny publicznie dostepny katalog
 │   ├── index.php              # front controller i definicje tras
+│   ├── css/, js/              # style i skrypty (moduly licytacji w js/bidding/, formularz aukcji w js/company/)
 │   └── views/                 # szablony HTML renderowane przez kontrolery
+├── readme-assets/             # zrzuty i materialy dla README (np. wcag/)
 ├── src/
 │   ├── controllers/           # kontrolery aplikacji (App\Controller)
-│   ├── models/                # encje i value objecty (App\Model)
+│   ├── models/                # encje, value objecty i enumy (App\Model)
 │   ├── repositories/          # zapytania SQL (App\Repository)
 │   ├── services/              # logika aplikacji (App\Service)
-│   ├── Exception/             # wyjatki aplikacji (App\Exception): HttpException, ValidationException, BidException, MailException
+│   ├── Exception/             # wyjatki aplikacji (App\Exception): HttpException, ValidationException, BidException, MailException,
+│   │                          # AccountBlockedException, InvalidCredentialsException, TooManyAttemptsException, UserAdminException
+│   ├── Support/               # pomocnicze (App\Support): LocalTime (strefa czasu), MailText
 │   ├── Database.php           # polaczenie PDO z PostgreSQL
 │   ├── Request.php            # niezmienny obiekt zadania (query, post, pliki, naglowki, ciasteczka, cialo JSON)
 │   └── Routing.php            # rejestracja i obsluga tras
+├── tests/                     # testy jednostkowe PHPUnit (App\Tests), atrapy w tests/Support/
 ├── config.php                 # konfiguracja ze zmiennych srodowiskowych
-├── composer.json              # konfiguracja autoloadingu
+├── composer.json              # konfiguracja autoloadingu i PHPUnit (require-dev)
 └── docker-compose.yaml        # uslugi `server`, `php`, `cron`, `db`, `mailpit`, `pgadmin-wdpai`
 ```
 
@@ -85,7 +96,7 @@ przegladarka
 
 ### Front Controller
 
-`public/index.php` jest jedynym punktem wejscia aplikacji. Laduje autoloader Composera, konfiguruje i uruchamia sesje, tworzy zaleznosci (`Translator`, `LanguageService`, `Database`, `CurrentUserProvider`), tworzy `MailService` i `WelcomeMailService` (polaczenie SMTP dopiero przy wysylce), rejestruje w `Routing` serwisy korzystajace z bazy (`CompanyRepository`, `UserRepository`, `BrandRepository`, `AuthService`, `AuctionListService`, `AuctionDetailsService`, `WonAuctionService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyPanelService`, `AuctionStateService`, `BidService`, `OutbidNotifier`, `MyBidsService`, `NotificationService`, `CompanyReviewService`) jako leniwe fabryki (polaczenie otwiera sie dopiero przy tworzeniu kontrolera, ktory ich potrzebuje), rejestruje trasy i przekazuje zadanie (`App\Request`) do routera. Wyjatek `App\Exception\HttpException` (400, 401, 403, 404) obsluguje `ErrorController::handle()`, a kazdy inny wyjatek (`\Throwable`) jest logowany jedna linia i konczy sie odpowiedzia 500 z `ErrorController::handleServerError()` (bez bazy i bez tresci wyjatku).
+`public/index.php` jest jedynym punktem wejscia aplikacji. Laduje autoloader Composera, konfiguruje i uruchamia sesje, tworzy zaleznosci (`Translator`, `LanguageService`, `Database`, `CurrentUserProvider`), tworzy `MailService` i `WelcomeMailService` (polaczenie SMTP dopiero przy wysylce), rejestruje w `Routing` serwisy korzystajace z bazy (`CompanyRepository`, `UserRepository`, `BrandRepository`, `AuthService`, `AuctionListService`, `AuctionDetailsService`, `WonAuctionService`, `AuctionCreationService`, `AuctionDeletionService`, `CompanyPanelService`, `AuctionStateService`, `BidService`, `OutbidNotifier`, `MyBidsService`, `NotificationService`, `CompanyReviewService`, `UserAdminService`; `AuthService` dostaje tez `LoginAttemptRepository`) jako leniwe fabryki (polaczenie otwiera sie dopiero przy tworzeniu kontrolera, ktory ich potrzebuje), rejestruje trasy i przekazuje zadanie (`App\Request`) do routera. Wyjatek `App\Exception\HttpException` (400, 401, 403, 404) obsluguje `ErrorController::handle()`, a kazdy inny wyjatek (`\Throwable`) jest logowany jedna linia i konczy sie odpowiedzia 500 z `ErrorController::handleServerError()` (bez bazy i bez tresci wyjatku).
 
 Nowe trasy dodawaj w tym pliku w postaci:
 
@@ -100,7 +111,7 @@ $routing->post('/example', ExampleController::class, 'store');
 
 Przyklad: `/auctions/{id}` wywoluje `AuctionController::show(int $id, Request $request)`.
 
-Router obsluguje obecnie metody GET i POST. Nie dodawaj logiki biznesowej do routera.
+Router obsluguje metody GET, POST, PATCH i DELETE (`get()`, `post()`, `patch()`, `delete()`); PATCH i DELETE sa uzywane tylko przez trasy `/api/users`. Metoda niezarejestrowana dla danej sciezki daje 404. Nie dodawaj logiki biznesowej do routera.
 
 Trasa GET, ktora tylko czyta sesje, moze byc zarejestrowana z `releaseSession: true` (dzis tylko `GET /api/auctions/{id}/state`): router wola wtedy `session_write_close()` zaraz po dopasowaniu trasy, przed utworzeniem kontrolera i polaczeniem z baza, wiec polling nie blokuje innych zadan tej samej przegladarki. Zapisy do `$_SESSION` w takiej akcji przepadaja.
 
@@ -121,14 +132,15 @@ Kontroler powinien byc cienki. Nie umieszczaj w nim rozbudowanych zapytan do baz
 
 Obecnie istnieja kontrolery (wszystkie korzystaja z danych z bazy):
 
-- `AppController` — klasa bazowa: `render()`, `redirect()`, `addFlash()`, `currentUserId()`, `currentRole()`, `requireLogin()`, `requireRole()`, `verifyCsrf()`, `csrfToken()`, `logInUser()`, `logOutUser()`, `homePathFor()`, `redirectIfLoggedIn()`,
+- `AppController` — klasa bazowa: `render()`, `redirect()`, `json()`, `noContent()`, `addFlash()`, `currentUserId()`, `currentRole()`, `requireLogin()`, `requireRole()`, `verifyCsrf()`, `csrfToken()`, `logInUser()`, `logOutUser()`, `homePathFor()`, `redirectIfLoggedIn()`,
 - `DefaultController` — `index()` (strona glowna: baner i pierwsza strona listy aukcji z `AuctionListService`),
-- `AuctionController` — `index(Request)` (lista aukcji z bazy, filtry w query przez `AuctionListService`), `show(int $id, Request)` (szczegoly aukcji z `AuctionDetailsService`; makietowy `?state=` do usuniecia), `won(int $id)` (aukcja wygrana z `WonAuctionService::forWinner()`: zalogowany, potem 404 przed 403),
+- `AuctionController` — `index(Request)` (lista aukcji z bazy, filtry w query przez `AuctionListService`), `show(int $id, Request)` (szczegoly aukcji z `AuctionDetailsService`), `won(int $id)` (aukcja wygrana z `WonAuctionService::forWinner()`: zalogowany, potem 404 przed 403),
 - `BidApiController` — `state(int $id)` (`GET /api/auctions/{id}/state`, publiczny, JSON z `AuctionStateService`), `placeBid(int $id, Request)` (`POST /api/auctions/{id}/bids`, kupujacy, CSRF w naglowku; `BidService` w transakcji, po odpowiedzi e-mail `OutbidNotifier`),
 - `AccountController` — `myBids(Request)` (tylko kupujacy, filtr `?status=`, dane z `MyBidsService`), `notifications()` (kupujacy i firma, administrator 403, `NotificationService`, zmienna widoku `notificationItems`), `readNotifications(Request)` (`POST /notifications/read`, kupujacy i firma, administrator 403, CSRF, flash, 303 na `/notifications`), `pending()` (firma; status z bazy, zatwierdzona dostaje 303 na `/company`),
 - `SecurityController` — `login()`, `register()`, `registerCompany()` (GET formularz, POST przez `AuthService`), `logout()` (`POST /logout`),
 - `CompanyController` — `index()` (panel firmy z `CompanyPanelService`), `create()` (formularz „Dodaj aukcje"), `store(Request)` (`POST /company/auctions`: odrzucone cialo POST 422 przed CSRF, potem CSRF i `AuctionCreationService`; sukces 303 na `/company`), `confirmDelete(int $id)` (GET, ekran potwierdzenia, niczego nie usuwa), `delete(int $id, Request)` (POST, CSRF, `AuctionDeletionService`); kazda akcja zaczyna od prywatnego `requireApprovedCompany()` (firma `pending`/`rejected`: `HttpException::companyNotApproved()`, 403 z ekranem „konto czeka"),
-- `AdminController` — `index(Request)` (tylko administrator, filtr `?status=`), `approve(int $id, Request)`, `reject(int $id, Request)` (`CompanyReviewService`, CSRF, 404/409),
+- `AdminController` — `index(Request)` (tylko administrator, filtr `?status=`), `users()` (`/admin/users`, strona listy kont; dane laduje `public/js/users.js`), `approve(int $id, Request)`, `reject(int $id, Request)` (`CompanyReviewService`, CSRF, 404/409),
+- `UserApiController` — `index()` (`GET /api/users`), `block(int $id, Request)` (`PATCH /api/users/{id}/block`, cialo `{"isBlocked": bool}`), `delete(int $id, Request)` (`DELETE /api/users/{id}`, 204); tylko administrator, CSRF w naglowku, logika w `UserAdminService`,
 - `LanguageController` — `change()` (zmiana jezyka, `POST /language` z CSRF),
 - `ErrorController` — `handle()` (400/401/403/404; 401 w HTML to 303 na `/login`, kod `company_not_approved` renderuje `account/pending`; widoki bledow dostaja `errorMessage` i `errorCode`; dla `/api/*` JSON), `handleServerError()` (500, bez bazy).
 
@@ -137,16 +149,16 @@ Serwisy (`src/services/`, `App\Service`):
 - konta i layout: `AuthService` (+ `RegistrationResult`), `CurrentUserProvider`, `LanguageService`, `Translator`,
 - poczta: `MailerInterface`/`MailService` (SMTP przez `fsockopen`), `WelcomeMailService`, `OutbidNotifier` (przebicie), `WonNotifier` (wygrana, wolany przez CRON); kazdy blad poczty to jedna linia logu `mail=failed type=welcome|outbid|won ...`, bez adresu i tresci,
 - aukcje: `AuctionListService`, `AuctionDetailsService`, `AuctionStateService`, `WonAuctionService`, `MyBidsService`, `NotificationService`,
-- oferty: `BidService` (+ `BidResult`),
+- oferty: `BidService` (+ `BidResult`; transakcja i blokada) oraz `BidRules` (czyste reguly bez bazy: minimalna i maksymalna oferta, anti-sniping 30 s; testowane w `tests/Service/BidRulesTest.php`),
 - firma: `CompanyPanelService`, `AuctionFormValidator` (reguly formularza aukcji jako stale klasy), `AuctionCreationService`, `AuctionDeletionService`, `UploadService`,
-- administrator: `CompanyReviewService`,
+- administrator: `CompanyReviewService`, `UserAdminService` (lista kont, blokada, usuwanie konta bez historii w transakcji z `SELECT ... FOR UPDATE`),
 - CRON: `AuctionCloser` (+ `ClosedAuction`, `CloseReport`), `LineLogger` (log CLI: jedna linia na zdarzenie na stdout).
 
-Transakcje PostgreSQL prowadza serwisy (`BidService`, `AuctionCreationService`, `AuctionDeletionService`, `AuctionCloser`, `CompanyReviewService`, rejestracja firmy w `AuthService`), nie repozytoria. Kontrakt tras, JSON i kolejnosci sprawdzen jest w prywatnym `docs/api.md`.
+Transakcje PostgreSQL prowadza serwisy (`BidService`, `AuctionCreationService`, `AuctionDeletionService`, `AuctionCloser`, `CompanyReviewService`, `UserAdminService`, rejestracja firmy w `AuthService`), nie repozytoria. Kontrakt tras, JSON i kolejnosci sprawdzen jest w prywatnym `docs/api.md`.
 
 ### Model
 
-Dostep do bazy jest przygotowany: `config.php` zwraca ustawienia ze zmiennych srodowiskowych (przekazywanych kontenerowi `php` w `docker-compose.yaml`), a `App\Database` (`getConnection(): PDO`) leniwie otwiera jedno polaczenie PostgreSQL (`ERRMODE_EXCEPTION`, `EMULATE_PREPARES => false`). Modele (`src/models/`) i repozytoria (`src/repositories/`) istnieja dla wszystkich tabel. Z bazy korzystaja wszystkie ekrany: konta (rejestracja, logowanie, `CurrentUserProvider` w layoucie), status firmy, panel administratora, lista i szczegoly aukcji, API licytacji, „Moje oferty", aukcja wygrana, powiadomienia i panel firmy (lista, dodawanie, usuwanie). Pliki `public/views/partials/mock-*.php` i galezie `$isMock` w widokach to martwe pozostalosci makiet (kontrolery zawsze podaja dane); nie dodawaj nowych i nie opieraj sie na nich. Gdy funkcja wymaga trwalego przechowywania danych, wydziel klasy modelu/repozytorium zamiast dodawac zapytania SQL do kontrolera.
+Dostep do bazy jest przygotowany: `config.php` zwraca ustawienia ze zmiennych srodowiskowych (przekazywanych kontenerowi `php` w `docker-compose.yaml`), a `App\Database` (`getConnection(): PDO`) leniwie otwiera jedno polaczenie PostgreSQL (`ERRMODE_EXCEPTION`, `EMULATE_PREPARES => false`). Modele (`src/models/`) i repozytoria (`src/repositories/`) istnieja dla wszystkich tabel. Z bazy korzystaja wszystkie ekrany: konta (rejestracja, logowanie, `CurrentUserProvider` w layoucie), status firmy, panel administratora, lista i szczegoly aukcji, API licytacji, „Moje oferty", aukcja wygrana, powiadomienia, panel firmy (lista, dodawanie, usuwanie) i zarzadzanie kontami (`/api/users`). Makiet nie ma (usuniete w T-103); nie dodawaj danych makietowych do widokow. Gdy funkcja wymaga trwalego przechowywania danych, wydziel klasy modelu/repozytorium zamiast dodawac zapytania SQL do kontrolera.
 
 `composer.json` ma dokladne mapowania PSR-4 dla katalogow pisanych malymi literami:
 
@@ -239,8 +251,9 @@ Warto wiedziec:
 
 ## Weryfikacja zmian
 
-W projekcie nie ma obecnie skonfigurowanego zestawu testow automatycznych ani narzedzia do formatowania. Po zmianie:
+Testy jednostkowe: PHPUnit (`phpunit.xml.dist`, katalog `tests/`), bez bazy danych. Narzedzia do formatowania nie ma. Po zmianie:
 
+- uruchom testy: `docker compose run --rm --no-deps php vendor/bin/phpunit`,
 - uruchom `php -l` dla kazdego zmienionego pliku PHP,
 - uruchom `composer dump-autoload`, jezeli zmieniales klasy lub namespace,
 - uruchom kontenery i sprawdz zmienione endpointy,
