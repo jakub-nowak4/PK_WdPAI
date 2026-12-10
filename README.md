@@ -41,7 +41,7 @@ Stan na gałęzi `main`.
 | Motyw | przełącznik jasny/ciemny (`data-theme` na `<html>`, zapis w `localStorage`, skrypt w `<head>` bez migania) | działa; opcja „systemowy” w toku (T-091) |
 | Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
 | Zarządzanie kontami | administrator blokuje i usuwa konta przez Fetch API (`/admin/users`, `PATCH`/`DELETE /api/users/{id}`) | w toku (T-093–T-097) |
-| Bezpieczeństwo | limit nieudanych prób logowania (T-098), HTTPS lokalnie (T-099), tabela Security Bingo (T-053) | w toku |
+| Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) w toku |
 | Jakość i wdrożenie | testy jednostkowe (PHPUnit), raport WCAG, zrzuty ekranu, wdrożenie na serwer | w toku |
 
 ## Tech stack
