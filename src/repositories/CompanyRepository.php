@@ -34,33 +34,6 @@ final class CompanyRepository extends BaseRepository
     }
 
     /**
-     * Panel administratora, filtr ?status=pending|approved|rejected (docs/api.md 2.6); najstarsze zgłoszenia pierwsze.
-     *
-     * @return list<Company>
-     */
-    public function findAllByStatus(CompanyStatus $status): array
-    {
-        $statement = $this->pdo->prepare(
-            'SELECT ' . self::COLUMNS . ' FROM companies WHERE status = :status ORDER BY created_at, id'
-        );
-        $statement->execute(['status' => $status->value]);
-
-        return array_map($this->mapRow(...), $statement->fetchAll());
-    }
-
-    /**
-     * Panel administratora, filtr ?status=all.
-     *
-     * @return list<Company>
-     */
-    public function findAll(): array
-    {
-        $statement = $this->pdo->query('SELECT ' . self::COLUMNS . ' FROM companies ORDER BY created_at, id');
-
-        return array_map($this->mapRow(...), $statement->fetchAll());
-    }
-
-    /**
      * Panel administratora (docs/api.md 2.6): firmy z e-mailem konta, opcjonalnie tylko w danym statusie
      * (null = wszystkie). Najstarsze zgłoszenia pierwsze, id jako drugi klucz daje stały porządek.
      *
@@ -68,7 +41,9 @@ final class CompanyRepository extends BaseRepository
      */
     public function findApplications(?CompanyStatus $status): array
     {
-        $sql = 'SELECT c.id, c.user_id, c.name, c.city, c.phone, c.status, c.reviewed_by, c.reviewed_at, c.created_at, u.email
+        // Te same kolumny co COLUMNS, z aliasem c., żeby mapRow() działało dla obu zapytań.
+        $columns = 'c.' . str_replace(', ', ', c.', self::COLUMNS);
+        $sql = 'SELECT ' . $columns . ', u.email
                 FROM companies c
                 JOIN users u ON u.id = c.user_id';
         $params = [];

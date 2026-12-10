@@ -36,13 +36,9 @@ final class BidApiController extends AppController
 
     public function state(int $id): void
     {
-        // Polling co 3 s: z sesji tylko odczyt id i roli, potem od razu zwalniamy blokadę pliku sesji,
-        // żeby poller nie czekał na inne żądania tej przeglądarki (ani one na niego) w trakcie zapytań do bazy.
-        $userId = $this->currentUserId();
-        $role = $this->currentRole();
-        $this->releaseSession();
-
-        $this->json(200, $this->states->build($id, $userId, $role));
+        // Polling co 3 s: trasa jest zarejestrowana z releaseSession: true, więc router zamknął już sesję
+        // (blokada pliku zwolniona przed bazą). Z $_SESSION czytamy tylko id i rolę.
+        $this->json(200, $this->states->build($id, $this->currentUserId(), $this->currentRole()));
     }
 
     public function placeBid(int $id, Request $request): void

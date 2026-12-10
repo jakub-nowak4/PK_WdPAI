@@ -24,7 +24,6 @@ final class DefaultController extends AppController
         // (nieznane parametry są ignorowane, więc / nie zwraca 400, docs/api.md 2.2).
         $list = $this->auctionList->firstPage();
 
-        // MAKIETA (T-009): widok rysuje karty z partials/mock-auctions.php, dopóki T-030 go nie podłączy.
         $this->render('home', [
             'pageTitle' => $this->translator->translate('page.home.title'),
             'auctionCards' => $list->getAuctions(),

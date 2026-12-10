@@ -101,6 +101,13 @@ $welcomeMail = new WelcomeMailService(
 // Użytkownik dla layoutu: czyta bazę dopiero dla zalogowanego (getConnection(...) to tylko referencja).
 $currentUserProvider = new CurrentUserProvider($database->getConnection(...));
 
+// Szczegóły aukcji składa jedna fabryka: używa jej i trasa /auctions/{id}, i AuctionStateService (polling).
+$auctionDetailsFactory = static fn (): AuctionDetailsService => new AuctionDetailsService(
+    new AuctionRepository($database->getConnection()),
+    new AuctionImageRepository($database->getConnection()),
+    new BidRepository($database->getConnection()),
+);
+
 $routing = new Routing([
     Translator::class => $translator,
     LanguageService::class => $languageService,
@@ -118,11 +125,7 @@ $routing = new Routing([
         new AuctionRepository($database->getConnection()),
         new BrandRepository($database->getConnection()),
     ),
-    AuctionDetailsService::class => static fn (): AuctionDetailsService => new AuctionDetailsService(
-        new AuctionRepository($database->getConnection()),
-        new AuctionImageRepository($database->getConnection()),
-        new BidRepository($database->getConnection()),
-    ),
+    AuctionDetailsService::class => $auctionDetailsFactory,
     // Ekran "Aukcja wygrana": tylko odczyt wyniku ustawionego przez CRON (aukcja i zwycięska oferta).
     WonAuctionService::class => static fn (): WonAuctionService => new WonAuctionService(
         new AuctionRepository($database->getConnection()),
@@ -177,11 +180,7 @@ $routing = new Routing([
         new AuctionRepository($database->getConnection()),
     ),
     AuctionStateService::class => static fn (): AuctionStateService => new AuctionStateService(
-        new AuctionDetailsService(
-            new AuctionRepository($database->getConnection()),
-            new AuctionImageRepository($database->getConnection()),
-            new BidRepository($database->getConnection()),
-        ),
+        $auctionDetailsFactory(),
         new BidRepository($database->getConnection()),
         new CompanyRepository($database->getConnection()),
         new NotificationRepository($database->getConnection()),

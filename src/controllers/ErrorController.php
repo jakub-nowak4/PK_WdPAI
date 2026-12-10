@@ -84,7 +84,7 @@ final class ErrorController extends AppController
         http_response_code($status);
 
         if ($isApi) {
-            $this->renderJson($error['code'], $error['message']);
+            $this->json($status, ['error' => ['code' => $error['code'], 'message' => $error['message']]]);
 
             return;
         }
@@ -129,7 +129,7 @@ final class ErrorController extends AppController
         http_response_code(500);
 
         if (str_starts_with($request->path(), self::API_PREFIX)) {
-            $this->renderJson('server_error', $message);
+            $this->json(500, ['error' => ['code' => 'server_error', 'message' => $message]]);
 
             return;
         }
@@ -168,16 +168,5 @@ final class ErrorController extends AppController
         $next = LanguageService::safeBackPath($request->pathWithQuery());
 
         $this->redirect('/login?next=' . rawurlencode($next));
-    }
-
-    private function renderJson(string $code, string $message): void
-    {
-        header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store');
-
-        echo json_encode(
-            ['error' => ['code' => $code, 'message' => $message]],
-            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
-        );
     }
 }
