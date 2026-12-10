@@ -8,6 +8,7 @@ use App\Exception\MailException;
 use App\Model\Money;
 use App\Repository\AuctionRepository;
 use App\Repository\UserRepository;
+use App\Support\MailText;
 
 /*
 E-mail „Zostałeś przebity" (docs/api.md 3.2 i 2.4, reguła 6, kryterium 33). Wołany po COMMIT oferty, więc nic
@@ -74,14 +75,8 @@ final class OutbidNotifier
         $this->mailer->send(
             $user->getEmail(),
             $user->getName(),
-            $this->singleLine($translator->translate('mail.outbid.subject', $params)),
+            MailText::singleLine($translator->translate('mail.outbid.subject', $params)),
             $translator->translate('mail.outbid.body', $params),
         );
-    }
-
-    // Tytuł aukcji pochodzi od firmy; w temacie nie zostawiamy łamań linii ani znaków sterujących.
-    private function singleLine(string $text): string
-    {
-        return trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text));
     }
 }

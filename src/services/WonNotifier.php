@@ -8,6 +8,7 @@ use App\Exception\MailException;
 use App\Model\Money;
 use App\Repository\AuctionRepository;
 use App\Repository\UserRepository;
+use App\Support\MailText;
 
 /*
 E-mail „Wygrałeś aukcję" (docs/api.md 2.4, reguła 7, kryterium 33). Wołany przez AuctionCloser po COMMIT zamknięcia
@@ -68,14 +69,8 @@ final class WonNotifier
         $this->mailer->send(
             $user->getEmail(),
             $user->getName(),
-            $this->singleLine($translator->translate('mail.won.subject', $params)),
+            MailText::singleLine($translator->translate('mail.won.subject', $params)),
             $translator->translate('mail.won.body', $params),
         );
-    }
-
-    // Tytuł aukcji pochodzi od firmy; w temacie nie zostawiamy łamań linii ani znaków sterujących.
-    private function singleLine(string $text): string
-    {
-        return trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text));
     }
 }
