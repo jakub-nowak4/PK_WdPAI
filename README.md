@@ -195,6 +195,7 @@ dodatkowo ręczne usunięcie plików z `public/uploads/auctions/` (bez `.gitkeep
 | `kupujacy1@example.com` | BUYER | `Kupuj123!` | język PL |
 | `kupujacy2@example.com` | BUYER | `Kupuj123!` | język PL |
 | `kupujacy3@example.com` | BUYER | `Kupuj123!` | język EN |
+| `zablokowany.kupujacy@example.com` | BUYER | `Kupuj123!` | konto zablokowane (`is_blocked`): poprawne hasło daje 403 „Konto jest zablokowane.”; bez ofert, administrator może je odblokować na `/admin/users` |
 
 Hasła są zapisane w bazie wyłącznie jako hashe bcrypt. Dane demo zawierają 10 aukcji: 2 zaplanowane,
 5 aktywnych (w tym jedna bez ofert), 3 zakończone (ze zwycięzcą, z przedłużeniem anty-snipingiem
