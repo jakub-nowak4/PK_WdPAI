@@ -66,9 +66,9 @@ Stan na gałęzi `main`.
 | Motyw | przełącznik jasny / ciemny / systemowy (`data-theme` na `<html>`, zapis w `localStorage`, „systemowy” idzie za `prefers-color-scheme`, skrypt w `<head>` bez migania) | działa |
 | Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
 | Zarządzanie kontami | administrator na `/admin/users` blokuje i usuwa konta przez Fetch API (`GET /api/users`, `PATCH /api/users/{id}/block`, `DELETE /api/users/{id}`); usunąć można tylko konto bez historii, konta administratorów są chronione | działa |
-| Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) w toku |
+| Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) opcjonalne, czekają na decyzję |
 | Testy i dostępność | 170 testów jednostkowych PHPUnit, scenariusze bezpieczeństwa `curl`, raport WCAG (axe-core) | działa (sekcje [Testy](#testy) i [Raport WCAG](#raport-wcag)) |
-| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | w toku (T-056, T-057, T-058) |
+| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | zrzuty w toku (T-056); wdrożenie odłożone (T-057, T-058), dziś uruchomienie lokalne po `git clone` |
 
 ## Tech stack
 
