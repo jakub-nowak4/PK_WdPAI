@@ -230,12 +230,13 @@ Dwa równoległe przebiegi nie zdublują wyniku (blokada wiersza). Błąd jednej
 kod wyjścia to 0 (sukces), 1 (błąd przy części aukcji, spróbuje następny przebieg) albo 2 (błąd krytyczny,
 np. baza niedostępna).
 
-Log (jedna linia na zdarzenie, czas ISO 8601) trafia do logów kontenera:
+Log (jedna linia na zdarzenie, czas ISO 8601) trafia do logów kontenera. Czas w logu jest w UTC (`+00:00`,
+domyślna strefa PHP w kontenerze); interfejs pokazuje daty w czasie polskim (`App\Support\LocalTime`):
 
 ```bash
 docker compose logs -f cron
-# [2026-11-26T15:01:00+01:00] INFO auction=closed id=8 winnerId=6 winningBidId=11 finalPrice=7250000
-# [2026-11-26T15:01:00+01:00] INFO run=done closed=1 withWinner=1 skipped=0 failed=0 activated=0 mailsSent=1 mailsFailed=0
+# [2026-11-26T14:01:00+00:00] INFO auction=closed id=8 winnerId=6 winningBidId=11 finalPrice=7250000
+# [2026-11-26T14:01:00+00:00] INFO run=done closed=1 withWinner=1 skipped=0 failed=0 activated=0 mailsSent=1 mailsFailed=0
 ```
 
 Jak sprawdzić ręcznie (zamiast czekać na koniec aukcji demo, przesuwamy ją w przeszłość; stos musi działać):
