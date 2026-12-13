@@ -114,10 +114,9 @@ Kod projektu jest montowany jako bind mount, dlatego zmiany lokalnych plików s�
 widoczne w kontenerach bez przebudowy obrazów. Dane PostgreSQL przechowuje named volume
 `<projekt>_app` (np. `pk_wdpai_app` dla katalogu `PK_WdPAI`), więc nie giną po usunięciu kontenera.
 
-Nazwy wolumenu i sieci nie są już sztywne (`name: app`), więc Compose nadaje im prefiks nazwy
-projektu (katalogu lub opcji `-p`). Po tej zmianie stary wolumen `app` przestaje być używany,
-a nowy startuje pusty, więc wykonają się `01-schema.sql` i `02-demo-data.sql`. Stary wolumen
-można usunąć ręcznie (`docker volume rm app`) po sprawdzeniu, że nie jest już potrzebny.
+Compose nadaje nazwom wolumenu i sieci prefiks projektu (katalog albo opcja `-p`), więc kilka kopii projektu
+nie dzieli bazy. Wolumen `app` bez prefiksu pochodzi ze starszej wersji projektu i nie jest używany
+(można go usunąć: `docker volume rm app`).
 
 ## Konfiguracja (.env)
 
@@ -151,8 +150,20 @@ Przed pierwszym uruchomieniem zmień hasła `change-me`.
 | `pgadmin-wdpai` | `dpage/pgadmin4:9.4` | podgląd bazy | `PGADMIN_PORT` → 80 |
 
 Kontenery rozmawiają po nazwach usług we wspólnej sieci `app-network` (`db:5432`, `mailpit:1025`, `php:9000`).
-`php` i `cron` startują dopiero, gdy `db` przejdzie `healthcheck` (`pg_isready`). Kod jest montowany z katalogu
-projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają do `public/uploads/` (poza repozytorium).
+Kod jest montowany z katalogu projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają
+do `public/uploads/` (poza repozytorium).
+
+Healthchecki (`docker compose ps`, kolumna `STATUS`):
+
+| Usługa | Test | Co znaczy `healthy` |
+|---|---|---|
+| `db` | `pg_isready` co 5 s | PostgreSQL przyjmuje połączenia (skrypty z `docker/db/` już wykonane) |
+| `php` | wbudowany ping PHP-FPM (`/ping` → `pong`, `docker/php/healthcheck-pool.conf`) co 10 s | PHP-FPM odpowiada; test nie wykonuje kodu aplikacji ani nie łączy się z bazą |
+| `server` | `wget` pliku statycznego `/css/style.css` co 10 s | Nginx obsługuje żądania |
+
+`php` i `cron` startują dopiero, gdy `db` jest `healthy`, a `php` przechodzi test dopiero po zakończeniu
+`composer install` z entrypointu. `cron`, `mailpit` i `pgadmin-wdpai` nie mają healthchecka (status `running`).
+Ping PHP-FPM jest dostępny tylko wewnątrz kontenera; `http://localhost:8080/ping` to zwykła nieznana trasa (404).
 
 ## Baza danych: import i reset
 
