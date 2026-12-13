@@ -179,6 +179,12 @@ docker compose up --build -d
 docker compose exec db psql -U app -d app -c "\dt"
 ```
 
+Zdjęcia aut z danych demo leżą w śledzonym katalogu `public/img/demo/` (w bazie tylko ścieżki `/img/demo/...`),
+więc są w każdym klonie i nie znikają przy resecie. Zdjęcia dodane przez firmę w aplikacji trafiają do
+`public/uploads/auctions/` na dysku hosta (bind mount), a nie do wolumenu, dlatego `docker compose down -v`
+ich **nie** usuwa: po resecie bazy zostają pliki bez wierszy w `auction_images`. Pełne wyczyszczenie to
+dodatkowo ręczne usunięcie plików z `public/uploads/auctions/` (bez `.gitkeep` w `public/uploads/`).
+
 ## Konta demo
 
 | E-mail | Rola | Hasło | Uwagi |
