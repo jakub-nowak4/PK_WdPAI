@@ -157,7 +157,7 @@ Healthchecki (`docker compose ps`, kolumna `STATUS`):
 
 | Usługa | Test | Co znaczy `healthy` |
 |---|---|---|
-| `db` | `pg_isready` co 5 s | PostgreSQL przyjmuje połączenia (skrypty z `docker/db/` już wykonane) |
+| `db` | `pg_isready` co 5 s | PostgreSQL przyjmuje połączenia |
 | `php` | wbudowany ping PHP-FPM (`/ping` → `pong`, `docker/php/healthcheck-pool.conf`) co 10 s | PHP-FPM odpowiada; test nie wykonuje kodu aplikacji ani nie łączy się z bazą |
 | `server` | `wget` pliku statycznego `/css/style.css` co 10 s | Nginx obsługuje żądania |
 
