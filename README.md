@@ -615,13 +615,16 @@ na atrapach i czystych klasach. Obejmują przypadki poprawne i błędne (np. zł
 | `tests/Support/MailTextTest.php` | `MailText`: znaki sterujące w treści e-maila zamieniane na spację |
 | `tests/ThemeScriptCspHashTest.php` | hash skryptu motywu w `<head>` zgadza się z nagłówkiem CSP, layout ma końce linii LF (T-122) |
 
-Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
+Atrapy i fabryki modeli: `tests/Support/`. PHPUnit jest zależnością deweloperską w `vendor/`, który instaluje
+entrypoint kontenera przy pierwszym starcie (patrz [Szybki start](#szybki-start)); testy nie potrzebują bazy
+ani działającego stosu:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
 ```
 
-Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`.
+Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`; ten sam wynik 13.12.2026
+na czystym klonie `main` (bez ręcznego `composer install`).
 
 ### Testy scenariuszy i bezpieczeństwa (curl na działającej aplikacji)
 
@@ -680,7 +683,7 @@ działa tylko w części środowisk), **otwarte** (brak, z numerem karty i decyz
 Źródła dowodów:
 
 - **T-051**: wiersz tabeli „Testy scenariuszy i bezpieczeństwa” wyżej (nazwa wiersza w cudzysłowie);
-- **PHPUnit**: `docker compose run --rm --no-deps php vendor/bin/phpunit`, 10.12.2026: `OK (168 tests, 469 assertions)`;
+- **PHPUnit**: `docker compose run --rm --no-deps php vendor/bin/phpunit`, 13.12.2026 (czysty klon `main`): `OK (170 tests, 471 assertions)`;
 - **T-053**: kontrola `curl` 10.12.2026 na osobnym stosie (`docker compose -p motobid-t053 up -d server php db mailpit`,
   port 8093, świeża baza demo) dla pól, których T-051 nie obejmował (limit prób logowania powstał w T-098 przed
   scaleniem T-051, ale tabela T-051 go nie sprawdzała).
