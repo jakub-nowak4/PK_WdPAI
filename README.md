@@ -92,8 +92,14 @@ git clone https://github.com/jakub-nowak4/PK_WdPAI.git
 cd PK_WdPAI
 cp .env.example .env
 docker compose up --build -d
-docker compose exec php composer install
+docker compose ps
 ```
+
+Ręczne `composer install` nie jest potrzebne. Katalog `vendor/` nie jest w repozytorium, więc przy pierwszym
+starcie instaluje go sam kontener: skrypt `docker/php/entrypoint.sh` (wspólny dla usług `php` i `cron`) sprawdza,
+czy istnieje `vendor/autoload.php`, i jeśli nie, uruchamia `composer install`. Blokada pliku (`flock`) pilnuje,
+żeby obie usługi nie instalowały naraz. Po zbudowaniu obrazów instalacja zależności i import bazy trwają zwykle
+30–60 s: aplikacja jest gotowa, gdy `docker compose ps` pokazuje `server`, `php` i `db` jako `healthy`. Postęp instalacji widać w `docker compose logs php`.
 
 Adresy usług (porty domyślne z `.env.example`):
 
@@ -103,9 +109,6 @@ Adresy usług (porty domyślne z `.env.example`):
 | Mailpit, podgląd poczty | http://localhost:8025 (`MAILPIT_PORT`) |
 | pgAdmin | http://localhost:5050 (`PGADMIN_PORT`) |
 | PostgreSQL z hosta | `localhost:5433` (`POSTGRES_PORT`); w sieci Dockera `db:5432` |
-
-Katalog `vendor/` nie jest w repozytorium, więc na czystym klonie `composer install` jest
-potrzebny do wygenerowania autoloadera.
 
 Kod projektu jest montowany jako bind mount, dlatego zmiany lokalnych plików są
 widoczne w kontenerach bez przebudowy obrazów. Dane PostgreSQL przechowuje named volume
