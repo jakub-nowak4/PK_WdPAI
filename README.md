@@ -66,9 +66,9 @@ Stan na gałęzi `main`.
 | Motyw | przełącznik jasny / ciemny / systemowy (`data-theme` na `<html>`, zapis w `localStorage`, „systemowy” idzie za `prefers-color-scheme`, skrypt w `<head>` bez migania) | działa |
 | Strony błędów | 400, 403, 404 i 500 jako strony HTML, a dla `/api/*` jako JSON | działa |
 | Zarządzanie kontami | administrator na `/admin/users` blokuje i usuwa konta przez Fetch API (`GET /api/users`, `PATCH /api/users/{id}/block`, `DELETE /api/users/{id}`); usunąć można tylko konto bez historii, konta administratorów są chronione | działa |
-| Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) w toku |
+| Bezpieczeństwo | limit nieudanych prób logowania (blokada 15 min, 429, log `auth=failed`), nagłówki bezpieczeństwa z CSP, tabela [Security Bingo](#security-bingo) | działa; HTTPS lokalnie (T-099) i rejestracja bez ujawniania zajętego e-maila (T-100) opcjonalne, czekają na decyzję |
 | Testy i dostępność | 170 testów jednostkowych PHPUnit, scenariusze bezpieczeństwa `curl`, raport WCAG (axe-core) | działa (sekcje [Testy](#testy) i [Raport WCAG](#raport-wcag)) |
-| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | w toku (T-056, T-057, T-058) |
+| Zrzuty i wdrożenie | zrzuty ekranu web i mobile, wdrożenie na serwer z HTTPS | zrzuty w toku (T-056); wdrożenie odłożone (T-057, T-058), dziś uruchomienie lokalne po `git clone` |
 
 ## Tech stack
 
@@ -92,8 +92,14 @@ git clone https://github.com/jakub-nowak4/PK_WdPAI.git
 cd PK_WdPAI
 cp .env.example .env
 docker compose up --build -d
-docker compose exec php composer install
+docker compose ps
 ```
+
+Ręczne `composer install` nie jest potrzebne. Katalog `vendor/` nie jest w repozytorium, więc przy pierwszym
+starcie instaluje go sam kontener: skrypt `docker/php/entrypoint.sh` (wspólny dla usług `php` i `cron`) sprawdza,
+czy istnieje `vendor/autoload.php`, i jeśli nie, uruchamia `composer install`. Blokada pliku (`flock`) pilnuje,
+żeby obie usługi nie instalowały naraz. Po zbudowaniu obrazów instalacja zależności i import bazy trwają zwykle
+30–60 s: aplikacja jest gotowa, gdy `docker compose ps` pokazuje `server`, `php` i `db` jako `healthy`. Postęp instalacji widać w `docker compose logs php`.
 
 Adresy usług (porty domyślne z `.env.example`):
 
@@ -104,17 +110,13 @@ Adresy usług (porty domyślne z `.env.example`):
 | pgAdmin | http://localhost:5050 (`PGADMIN_PORT`) |
 | PostgreSQL z hosta | `localhost:5433` (`POSTGRES_PORT`); w sieci Dockera `db:5432` |
 
-Katalog `vendor/` nie jest w repozytorium, więc na czystym klonie `composer install` jest
-potrzebny do wygenerowania autoloadera.
-
 Kod projektu jest montowany jako bind mount, dlatego zmiany lokalnych plików są
 widoczne w kontenerach bez przebudowy obrazów. Dane PostgreSQL przechowuje named volume
 `<projekt>_app` (np. `pk_wdpai_app` dla katalogu `PK_WdPAI`), więc nie giną po usunięciu kontenera.
 
-Nazwy wolumenu i sieci nie są już sztywne (`name: app`), więc Compose nadaje im prefiks nazwy
-projektu (katalogu lub opcji `-p`). Po tej zmianie stary wolumen `app` przestaje być używany,
-a nowy startuje pusty, więc wykonają się `01-schema.sql` i `02-demo-data.sql`. Stary wolumen
-można usunąć ręcznie (`docker volume rm app`) po sprawdzeniu, że nie jest już potrzebny.
+Compose nadaje nazwom wolumenu i sieci prefiks projektu (katalog albo opcja `-p`), więc kilka kopii projektu
+nie dzieli bazy. Wolumen `app` bez prefiksu pochodzi ze starszej wersji projektu i nie jest używany
+(można go usunąć: `docker volume rm app`).
 
 ## Konfiguracja (.env)
 
@@ -148,8 +150,20 @@ Przed pierwszym uruchomieniem zmień hasła `change-me`.
 | `pgadmin-wdpai` | `dpage/pgadmin4:9.4` | podgląd bazy | `PGADMIN_PORT` → 80 |
 
 Kontenery rozmawiają po nazwach usług we wspólnej sieci `app-network` (`db:5432`, `mailpit:1025`, `php:9000`).
-`php` i `cron` startują dopiero, gdy `db` przejdzie `healthcheck` (`pg_isready`). Kod jest montowany z katalogu
-projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają do `public/uploads/` (poza repozytorium).
+Kod jest montowany z katalogu projektu, a dane bazy są w wolumenie `<projekt>_app`. Uploady zdjęć trafiają
+do `public/uploads/` (poza repozytorium).
+
+Healthchecki (`docker compose ps`, kolumna `STATUS`):
+
+| Usługa | Test | Co znaczy `healthy` |
+|---|---|---|
+| `db` | `pg_isready` co 5 s | PostgreSQL przyjmuje połączenia |
+| `php` | wbudowany ping PHP-FPM (`/ping` → `pong`, `docker/php/healthcheck-pool.conf`) co 10 s | PHP-FPM odpowiada; test nie wykonuje kodu aplikacji ani nie łączy się z bazą |
+| `server` | `wget` pliku statycznego `/css/style.css` co 10 s | Nginx obsługuje żądania |
+
+`php` i `cron` startują dopiero, gdy `db` jest `healthy`, a `php` przechodzi test dopiero po zakończeniu
+`composer install` z entrypointu. `cron`, `mailpit` i `pgadmin-wdpai` nie mają healthchecka (status `running`).
+Ping PHP-FPM jest dostępny tylko wewnątrz kontenera; `http://localhost:8080/ping` to zwykła nieznana trasa (404).
 
 ## Baza danych: import i reset
 
@@ -165,6 +179,12 @@ docker compose up --build -d
 docker compose exec db psql -U app -d app -c "\dt"
 ```
 
+Zdjęcia aut z danych demo leżą w śledzonym katalogu `public/img/demo/` (w bazie tylko ścieżki `/img/demo/...`),
+więc są w każdym klonie i nie znikają przy resecie. Zdjęcia dodane przez firmę w aplikacji trafiają do
+`public/uploads/auctions/` na dysku hosta (bind mount), a nie do wolumenu, dlatego `docker compose down -v`
+ich **nie** usuwa: po resecie bazy zostają pliki bez wierszy w `auction_images`. Pełne wyczyszczenie to
+dodatkowo ręczne usunięcie plików z `public/uploads/auctions/` (bez `.gitkeep` w `public/uploads/`).
+
 ## Konta demo
 
 | E-mail | Rola | Hasło | Uwagi |
@@ -175,6 +195,7 @@ docker compose exec db psql -U app -d app -c "\dt"
 | `kupujacy1@example.com` | BUYER | `Kupuj123!` | język PL |
 | `kupujacy2@example.com` | BUYER | `Kupuj123!` | język PL |
 | `kupujacy3@example.com` | BUYER | `Kupuj123!` | język EN |
+| `zablokowany.kupujacy@example.com` | BUYER | `Kupuj123!` | konto zablokowane (`is_blocked`): poprawne hasło daje 403 „Konto jest zablokowane.”; bez ofert, administrator może je odblokować na `/admin/users` |
 
 Hasła są zapisane w bazie wyłącznie jako hashe bcrypt. Dane demo zawierają 10 aukcji: 2 zaplanowane,
 5 aktywnych (w tym jedna bez ofert), 3 zakończone (ze zwycięzcą, z przedłużeniem anty-snipingiem
@@ -209,12 +230,13 @@ Dwa równoległe przebiegi nie zdublują wyniku (blokada wiersza). Błąd jednej
 kod wyjścia to 0 (sukces), 1 (błąd przy części aukcji, spróbuje następny przebieg) albo 2 (błąd krytyczny,
 np. baza niedostępna).
 
-Log (jedna linia na zdarzenie, czas ISO 8601) trafia do logów kontenera:
+Log (jedna linia na zdarzenie, czas ISO 8601) trafia do logów kontenera. Czas w logu jest w UTC (`+00:00`,
+domyślna strefa PHP w kontenerze); interfejs pokazuje daty w czasie polskim (`App\Support\LocalTime`):
 
 ```bash
 docker compose logs -f cron
-# [2026-11-26T15:01:00+01:00] INFO auction=closed id=8 winnerId=6 winningBidId=11 finalPrice=7250000
-# [2026-11-26T15:01:00+01:00] INFO run=done closed=1 withWinner=1 skipped=0 failed=0 activated=0 mailsSent=1 mailsFailed=0
+# [2026-11-26T14:01:00+00:00] INFO auction=closed id=8 winnerId=6 winningBidId=11 finalPrice=7250000
+# [2026-11-26T14:01:00+00:00] INFO run=done closed=1 withWinner=1 skipped=0 failed=0 activated=0 mailsSent=1 mailsFailed=0
 ```
 
 Jak sprawdzić ręcznie (zamiast czekać na koniec aukcji demo, przesuwamy ją w przeszłość; stos musi działać):
@@ -593,13 +615,16 @@ na atrapach i czystych klasach. Obejmują przypadki poprawne i błędne (np. zł
 | `tests/Support/MailTextTest.php` | `MailText`: znaki sterujące w treści e-maila zamieniane na spację |
 | `tests/ThemeScriptCspHashTest.php` | hash skryptu motywu w `<head>` zgadza się z nagłówkiem CSP, layout ma końce linii LF (T-122) |
 
-Atrapy i fabryki modeli: `tests/Support/`. Po `composer install` uruchom:
+Atrapy i fabryki modeli: `tests/Support/`. PHPUnit jest zależnością deweloperską w `vendor/`, który instaluje
+entrypoint kontenera przy pierwszym starcie (patrz [Szybki start](#szybki-start)); testy nie potrzebują bazy
+ani działającego stosu:
 
 ```bash
 docker compose run --rm --no-deps php vendor/bin/phpunit
 ```
 
-Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`.
+Wynik z 10.12.2026 (gałąź `main` po T-054 i T-103): `OK (170 tests, 471 assertions)`; ten sam wynik 13.12.2026
+na czystym klonie `main` (bez ręcznego `composer install`).
 
 ### Testy scenariuszy i bezpieczeństwa (curl na działającej aplikacji)
 
@@ -658,7 +683,7 @@ działa tylko w części środowisk), **otwarte** (brak, z numerem karty i decyz
 Źródła dowodów:
 
 - **T-051**: wiersz tabeli „Testy scenariuszy i bezpieczeństwa” wyżej (nazwa wiersza w cudzysłowie);
-- **PHPUnit**: `docker compose run --rm --no-deps php vendor/bin/phpunit`, 10.12.2026: `OK (168 tests, 469 assertions)`;
+- **PHPUnit**: `docker compose run --rm --no-deps php vendor/bin/phpunit`, 13.12.2026 (czysty klon `main`): `OK (170 tests, 471 assertions)`;
 - **T-053**: kontrola `curl` 10.12.2026 na osobnym stosie (`docker compose -p motobid-t053 up -d server php db mailpit`,
   port 8093, świeża baza demo) dla pól, których T-051 nie obejmował (limit prób logowania powstał w T-098 przed
   scaleniem T-051, ale tabela T-051 go nie sprawdzała).
